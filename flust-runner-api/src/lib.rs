@@ -61,6 +61,9 @@ impl From<FlutterOpenGLTargetType> for BackendConfigSctk {
 pub struct ApplicationAttributes {
     pub backend: Backend,
     pub inner_size: Option<Size>,
+    /// Whether the startup window asks to be fullscreen from the start. Off
+    /// by default.
+    pub fullscreen: bool,
     pub title: Option<String>,
     pub app_id: Option<String>,
     /// Engine switches, such as `--verbose-logging`.

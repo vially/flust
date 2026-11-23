@@ -79,6 +79,16 @@ let app = Application::builder()
 
 Flutter does not combine a window the embedder creates with windows created from Dart, and neither does Flust: in an app with a startup window, creating a window fails.
 
+The startup window can start fullscreen:
+
+```rust
+let app = Application::builder()
+    .with_fullscreen(true)
+    .build()?;
+```
+
+It asks for that with `xdg_toplevel.set_fullscreen` before its initial commit, so the compositor can answer with the size of the output in the first configure, and the first frame is drawn at that size. A compositor that shows one window at a time, such as gamescope, only sizes a window to the output if it asks for this. Sway answers the initial commit with no size and makes the window fullscreen when it is mapped, but holds that back until the app has drawn for it, so the window is not seen at another size there either.
+
 The windowing API is experimental, on Flutter's master channel only, and needs the windowing feature (`flutter config --enable-windowing`, or `FLUTTER_WINDOWING=true` in the environment of the build). Flutter's own windowing for Linux calls GTK, so a Flust app installs Flust's with the `flust_windowing` package ([`packages/flust_windowing`](../packages/flust_windowing)) before it creates a window:
 
 ```dart

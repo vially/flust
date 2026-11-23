@@ -109,6 +109,24 @@ impl ApplicationBuilder {
         self
     }
 
+    /// Whether the startup window starts fullscreen. Off by default.
+    ///
+    /// The window asks for it before it is first shown, so the compositor
+    /// can give it the size of the output right away, and the first frame
+    /// is drawn at that size. The compositor decides: it can refuse, and
+    /// the window then has the size it would have had without.
+    ///
+    /// Compositors that only show one window at a time, such as gamescope,
+    /// size a window to the output only if it asks for this.
+    ///
+    /// This is about the startup window only. A window that the app creates
+    /// from Dart is made fullscreen from Dart, which can also turn it off
+    /// again, with Flutter's windowing API (`setFullscreen`).
+    pub fn with_fullscreen(mut self, fullscreen: bool) -> Self {
+        self.attributes.fullscreen = fullscreen;
+        self
+    }
+
     pub fn with_title<T: Into<String>>(mut self, title: T) -> Self {
         self.attributes.title = Some(title.into());
         self

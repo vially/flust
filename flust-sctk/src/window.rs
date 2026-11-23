@@ -451,6 +451,9 @@ pub(crate) struct SctkWindowAttributes {
     pub(crate) title: Option<String>,
     pub(crate) app_id: Option<String>,
     pub(crate) inner_size: Option<Size>,
+    /// Asks for the window to be fullscreen from the start. Not for a
+    /// popup.
+    pub(crate) fullscreen: bool,
     /// The smallest and largest size the window can be resized to, in
     /// logical pixels. Unlimited if not set.
     pub(crate) min_size: Option<LogicalSize<u32>>,
@@ -586,6 +589,13 @@ impl SctkFlutterWindow {
 
                 if let Some(parent) = &attributes.modal_parent {
                     window.set_modal_parent(&parent.xdg_toplevel, xdg_wm_dialog.as_ref(), qh);
+                }
+
+                // Before the initial commit: the compositor can then answer
+                // it with the size of the output, and the first frame is
+                // drawn at that size.
+                if attributes.fullscreen {
+                    window.xdg_toplevel().set_fullscreen(None);
                 }
 
                 // The initial commit, without a buffer: the compositor

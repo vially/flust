@@ -216,6 +216,7 @@ impl SctkApplication {
             title: attributes.title.clone(),
             app_id: attributes.app_id.clone(),
             inner_size: attributes.inner_size,
+            fullscreen: attributes.fullscreen,
             // The startup window's: windows that the app creates have the
             // limits they are given.
             min_size: Some(LogicalSize::new(256, 256)),
