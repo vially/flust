@@ -13,7 +13,12 @@ is:
 - `damaged(...)`: the right size in the right place, but not all there:
   a corner or the code rows are missing or moved, e.g. a frame copied
   into a buffer of another size, shifted, cropped or scaled;
-- `no-content`: not there at all.
+- `no-content`: not there at all;
+- `window(...)`: with --window-size, in a window of another size.
+
+Frames from before the scenario's first step are startup, and are only
+checked with --startup. Those from before the window is there are not
+checked at all.
 
 Run by waytape as an analyzer, or by hand with a run directory. Writes
 `probe-frames.tsv` into the run directory and exits with 1 if more frames
@@ -48,11 +53,36 @@ def main():
         default=0,
         help="how many flagged frames to accept before failing (default: 0)",
     )
+    parser.add_argument(
+        "--startup",
+        action="store_true",
+        help="check the frames from before the first step as well, from the window's first one on",
+    )
+    parser.add_argument(
+        "--window-size",
+        metavar="WxH",
+        help="the size the window has to have in every frame, in pixels of the output",
+    )
     args = parser.parse_args()
     if args.run_dir is None:
         parser.error("give a run directory, or run as a waytape analyzer")
+    window_size = None
+    if args.window_size is not None:
+        try:
+            width, height = args.window_size.split("x")
+            window_size = (int(width), int(height))
+        except ValueError:
+            parser.error("--window-size is WxH, as in 1280x800")
 
-    frames = probe.load_run(args.run_dir, args.scale, scale_from=probe.scale_changes(args))
+    frames = probe.load_run(
+        args.run_dir, args.scale, only_steps=not args.startup, scale_from=probe.scale_changes(args)
+    )
+    # Before its first frame, the app has no window to check.
+    frames = [frame for frame in frames if frame.in_steps or frame.window is not None]
+    if window_size is not None:
+        for frame in frames:
+            if frame.window is not None and tuple(frame.window[2:]) != window_size:
+                frame.problems.append("window({}x{})".format(*frame.window[2:]))
     if not frames:
         print("probe_frames: no frames were recorded while the steps ran", file=sys.stderr)
         return 1

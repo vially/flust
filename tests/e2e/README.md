@@ -317,7 +317,7 @@ app's surface belongs exactly inside that border.
 
 | Analyzer | Fails when |
 |---|---|
-| `probe_frames.py` | In any displayed frame, the app's picture is not at the window's position and size, or not all of it is there. Reports `size`, `offset`, `damaged`, `no-content` per frame in `probe-frames.tsv`. `--scale` and `--scale-from` tell it the output's scale |
+| `probe_frames.py` | In any displayed frame, the app's picture is not at the window's position and size, or not all of it is there. Reports `size`, `offset`, `damaged`, `no-content` per frame in `probe-frames.tsv`. `--scale` and `--scale-from` tell it the output's scale, `--startup` has it check the frames from before the first step too, and `--window-size` the size the window has to have in all of them |
 | `probe_cadence.py` | While animating: the picture stands still for more than 100 ms, more than 5% of the frames the app painted were never displayed, or frames are displayed out of order |
 | `protocol.py` | The app answers a configure with a commit that has no buffer of the configured size, commits a buffer that does not fit the buffer scale, commits buffers faster than the output refreshes, or gets a protocol error. Reads the `WAYLAND_DEBUG` trace in `app.log` |
 | `app_log.py` | The app logs a warning, an error or a panic |
@@ -325,7 +325,8 @@ app's surface belongs exactly inside that border.
 
 Only frames with damage are recorded, so a gap in timestamps means
 nothing changed on screen. Frames from before the first step are startup
-and are not checked by the `probe_*` analyzers.
+and are not checked by the `probe_*` analyzers, unless `probe_frames.py`
+is run with `--startup`.
 
 ## Writing a scenario
 
