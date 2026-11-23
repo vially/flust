@@ -158,6 +158,10 @@ window), and prints `probe: exit requested, cancelling` when it does. A
 tap then has it exit by itself with exit code 3, after printing `probe:
 exiting with code 3`. That is for the `exit` scenario.
 
+With `PROBE_FULLSCREEN=1` its window asks to be fullscreen before it is
+first shown (`ApplicationBuilder::with_fullscreen`), for the
+`startup-fullscreen` scenario.
+
 With `PROBE_WINDOWS=1` it starts without a window and opens two itself,
 `probe 1` (624x464) and `probe 2` (400x300), through Flust's test hook for
 windows (the `testing` feature, `flust-sctk/src/testing.rs`). Each shows a
@@ -273,6 +277,7 @@ For the probe app:
 | Scenario | What it covers |
 |---|---|
 | `startup` | A window that is not being resized: the baseline |
+| `startup-fullscreen` | A window that asks to be fullscreen before it is first shown, and is never seen at another size |
 | `drag-edges` | Interactive resizes from all four edges and four corners, out and back |
 | `drag-speeds` | The same drag slow, fast, as a flick, and back and forth |
 | `drag-animated` | Interactive resizes while the app paints a frame on every vsync |

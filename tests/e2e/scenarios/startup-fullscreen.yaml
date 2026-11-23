@@ -1,0 +1,48 @@
+# Start the app with a window that asks to be fullscreen before it is first
+# shown (`ApplicationBuilder::with_fullscreen`), and let it sit. The window
+# has to fill the output from its first frame on, without ever being shown
+# at its windowed size.
+# The app is the probe app, built by ../build-app.sh, run from its build
+# directory, where the Flutter bundle (data/) and the engine library (lib/)
+# sit next to it.
+app:
+  command: ./flust-e2e-probe
+  cwd: ../app/build/flust/debug/bundle
+  env:
+    RUST_LOG: info
+    LD_LIBRARY_PATH: lib
+    PROBE_FULLSCREEN: "1"
+    # analyzers/protocol.py reads the protocol trace.
+    WAYLAND_DEBUG: "1"
+
+# What the analyzers rely on: a magenta background, and a green border that
+# sway draws around the window at the size it has given it.
+session:
+  output:
+    size: 1280x800
+    background: "#ff00ff"
+  window:
+    # The surface, without the border: 640x480 at 100,100 with it. What the
+    # window would be without fullscreen.
+    size: 624x464
+    position: [108, 108]
+    border: { width: 8, color: "#00ff00" }
+
+# The analyzers read the frames as images. The pointer would cover the
+# corner it drags.
+capture:
+  frames: true
+  cursor: false
+
+steps:
+  - wait: stable
+  - mark: idle
+  - sleep: 2s
+  - assert_window: { fullscreen: true, size: 1280x800 }
+  - screenshot: idle
+
+analyze:
+  # From the window's first frame on, which is before the first step.
+  - run: python3 ../analyzers/probe_frames.py --startup --window-size 1280x800
+  - run: python3 ../analyzers/protocol.py
+  - run: python3 ../analyzers/app_log.py

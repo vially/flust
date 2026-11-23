@@ -19,8 +19,12 @@ fn main() -> Result<ExitCode, Box<dyn std::error::Error>> {
     let startup_window = std::env::var("PROBE_WINDOWS").as_deref() != Ok("1");
     let config = BackendConfigSctk::from(target).with_startup_window(startup_window);
 
+    // `PROBE_FULLSCREEN=1`: the startup window asks to be fullscreen.
+    let fullscreen = std::env::var("PROBE_FULLSCREEN").as_deref() == Ok("1");
+
     let app = Application::builder()
         .with_backend(Backend::Sctk(config))
+        .with_fullscreen(fullscreen)
         .with_title("Flust E2E Probe")
         .with_app_id("dev.vially.flust.e2e-probe")
         .with_renderer(renderer)

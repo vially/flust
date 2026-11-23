@@ -31,6 +31,7 @@ ROOT = HERE.parent.parent
 # The scenarios for the probe app; the others run the template app.
 SCENARIOS = [
     "startup",
+    "startup-fullscreen",
     "drag-edges",
     "drag-speeds",
     "drag-animated",
@@ -61,9 +62,10 @@ SCENARIOS = [
 PRIVATE_BUS = {"semantics", "windows-semantics"}
 # They say nothing about the reference: `semantics` waits for what Flust
 # logs, Flutter's own Linux embedder exits with code 0 whatever exit code
-# the app asks for, which `exit` checks, and the `windows` ones use Flust's
-# test hook for windows.
-FLUST_ONLY = {"semantics", "exit", "windows", "windows-startup", "windows-semantics"}
+# the app asks for, which `exit` checks, the `windows` ones use Flust's
+# test hook for windows, and `startup-fullscreen` is about an option of
+# Flust's runner.
+FLUST_ONLY = {"semantics", "exit", "windows", "windows-startup", "windows-semantics", "startup-fullscreen"}
 # These run the app with windows of its own, through Flutter's windowing API.
 WINDOWING = {"windowing", "windowing-state", "windowing-dialog", "windowing-popup"}
 FLUST_ONLY |= WINDOWING
