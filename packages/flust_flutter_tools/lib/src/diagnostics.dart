@@ -3,7 +3,10 @@ import 'dart:io';
 import 'package:flutter_tools_core/flutter_tools_core.dart';
 import 'package:flutter_tools_extension/flutter_tools_extension.dart';
 
-/// `flutter doctor` section for Flust: the Rust toolchain and a Wayland session.
+import 'engine.dart';
+
+/// `flutter doctor` section for Flust: the Rust toolchain, a Wayland session
+/// and the engine libraries.
 final class FlustDiagnostics extends DiagnosticsExtension {
   @override
   String get title => 'Flust';
@@ -39,6 +42,34 @@ final class FlustDiagnostics extends DiagnosticsExtension {
       messages.add(ValidationMessage('Wayland display: $wayland'));
     }
 
+    messages.addAll(_engineMessages());
+
     return <ValidationResult>[ValidationResult(type, messages)];
+  }
+
+  /// Which build modes have an engine library. A missing one is only a hint:
+  /// debug builds work without the others.
+  List<ValidationMessage> _engineMessages() {
+    if (engineOverride case final Directory directory) {
+      return <ValidationMessage>[
+        ValidationMessage('Engine library: ${directory.path} (FLUTTER_ENGINE_LIB_PATH)'),
+      ];
+    }
+    final String? flutterRoot = Platform.environment['FLUTTER_ROOT'];
+    final String? engineVersion = flutterRoot == null ? null : readEngineVersion(flutterRoot);
+    if (engineVersion == null) {
+      return const <ValidationMessage>[];
+    }
+    return <ValidationMessage>[
+      ValidationMessage('Engine $engineVersion (debug): downloaded when needed'),
+      for (final buildMode in const <BuildMode>[BuildMode.profile, BuildMode.release])
+        if (findLocalEngine(engineVersion, buildMode) case final Directory directory)
+          ValidationMessage('Engine $engineVersion (${buildMode.cliName}): ${directory.path}')
+        else
+          ValidationMessage.hint(
+            'No ${buildMode.cliName} engine for $engineVersion; build it with '
+            '`tools/flutter-fork build-engine ${buildMode.cliName}` in the flust repository.',
+          ),
+    ];
   }
 }

@@ -10,6 +10,7 @@ environment:
 # Flutter SDK that `.flutter-sdk` (at the repository root, not tracked) links
 # to. See README.md.
 dependencies:
+  crypto: ^3.0.0
   flutter_tools_core:
     path: ../../.flutter-sdk/packages/flutter_tools/packages/flutter_tools_core
   flutter_tools_extension:

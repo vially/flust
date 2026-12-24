@@ -12,12 +12,18 @@ import 'package:flutter_tools_extension/flutter_tools_extension.dart';
 import 'src/build.dart';
 import 'src/device.dart';
 import 'src/diagnostics.dart';
+import 'src/engine.dart';
 
 /// Isolate entrypoint for the Flust tool extension.
 Future<void> flustExtensionEntryPoint(Object? sendPort) {
   return ToolExtensionEntryPoint.run(
     sendPort,
-    <ToolExtensionService>[FlustDiagnostics(), FlustDeviceService(), FlustBuildService()],
+    <ToolExtensionService>[
+      FlustArtifactService(),
+      FlustBuildService(),
+      FlustDeviceService(),
+      FlustDiagnostics(),
+    ],
     extensionName: 'flust_flutter_tools',
     supportedPlatforms: const <String>{'linux'},
   );

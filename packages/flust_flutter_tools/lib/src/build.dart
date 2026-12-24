@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter_tools_core/flutter_tools_core.dart';
 import 'package:flutter_tools_extension/flutter_tools_extension.dart';
 
+import 'engine.dart';
 import 'project.dart';
 
 // Flust apps are host builds for now: the Dart side is built exactly like a
@@ -15,10 +16,11 @@ final String _kTargetPlatform = hostTargetPlatform;
 ///
 /// ```
 /// bundle/<binary>
-/// bundle/data/flutter_assets/
+/// bundle/data/flutter_assets/       (with vmservice_snapshot.dill in debug)
 /// bundle/data/icudtl.dat
 /// bundle/lib/libapp.so              (profile and release)
 /// bundle/lib/libflutter_engine.so
+/// bundle/lib/libvmservice_snapshot.so  (profile)
 /// ```
 final class FlustBuildTarget extends BuildTarget {
   FlustBuildTarget()
@@ -32,7 +34,10 @@ final class FlustBuildTarget extends BuildTarget {
   String get name => FlustBuildService.buildTargetName;
 
   @override
-  Set<ExtensionArtifact> get artifacts => const <ExtensionArtifact>{BuiltInArtifacts.icuData};
+  Set<ExtensionArtifact> get artifacts => const <ExtensionArtifact>{
+    BuiltInArtifacts.icuData,
+    kDebugEngineArtifact,
+  };
 
   @override
   Future<ExtensionBuildResult> build(ExtensionBuildContext context) async {
@@ -48,6 +53,7 @@ final class FlustBuildTarget extends BuildTarget {
     final dataDir = Directory('${bundleDir.path}/data');
     final libDir = Directory('${bundleDir.path}/lib');
     final String mode = context.buildMode.cliName;
+    final Directory engineDir = _engineDirectory(context, flutterRoot);
 
     // 1. The Dart side, through this extension's assemble targets: kernel and
     //    assets in debug, plus the AOT snapshot (libapp.so) otherwise.
@@ -81,26 +87,23 @@ final class FlustBuildTarget extends BuildTarget {
       throw ToolExtensionException('flutter assemble failed with exit code $assembleExitCode.');
     }
 
-    // 2. The Rust side. `flust-engine-sys` picks the engine library matching
-    //    the SDK at FLUTTER_ROOT. Flutter's own storage only has it in debug
-    //    mode, but it has it for every engine version (master included).
+    // 2. The Rust side, linked with the engine library that is bundled below.
     stdout.writeln('Building the runner (${runnerDir.path})...');
-    // The engine library's mode follows FLUST_BUILD_MODE, not Cargo's profile.
+    // The engine's build mode follows FLUST_BUILD_MODE, not Cargo's profile.
     final environment = <String, String>{
       'FLUTTER_ROOT': flutterRoot,
       'FLUST_BUILD_MODE': mode,
-      if (!Platform.environment.containsKey('FLUTTER_ENGINE_DOWNLOAD_SOURCE') &&
-          context.buildMode == BuildMode.debug)
-        'FLUTTER_ENGINE_DOWNLOAD_SOURCE': 'flutter-infra',
+      'FLUTTER_ENGINE_LIB_PATH': engineDir.path,
     };
-    final (int cargoExitCode, List<String> executables, List<String> engineLibraryDirs) =
-        await _cargoBuild(
+    final (int cargoExitCode, List<String> executables) = await _cargoBuild(
       release: context.buildMode != BuildMode.debug,
       workingDirectory: runnerDir.path,
       environment: environment,
     );
     if (cargoExitCode != 0) {
-      throw ToolExtensionException('Building the runner failed (cargo exit code $cargoExitCode).');
+      throw ToolExtensionException(
+        'Building the runner failed (cargo exit code $cargoExitCode).',
+      );
     }
     if (executables.length != 1) {
       throw ToolExtensionException('Expected the runner to build one binary, got: $executables.');
@@ -126,19 +129,63 @@ final class FlustBuildTarget extends BuildTarget {
     }
     File(icuData).copySync('${dataDir.path}/icudtl.dat');
 
-    final File? engine = _findEngineLibrary(engineLibraryDirs);
-    if (engine == null) {
-      throw ToolExtensionException(
-        'libflutter_engine.so not found in the library paths of the runner build: '
-            '$engineLibraryDirs.',
-      );
+    File('${engineDir.path}/$kEngineLibrary').copySync('${libDir.path}/$kEngineLibrary');
+    // The engine loads the Dart VM service from a file of its own, except in
+    // release, which has none.
+    final (String, String)? vmService = switch (context.buildMode) {
+      BuildMode.debug => (kVmServiceKernel, flutterAssets.path),
+      BuildMode.profile => (kVmServiceLibrary, libDir.path),
+      _ => null,
+    };
+    if (vmService case (final String name, final String destination)) {
+      final source = File('${engineDir.path}/$name');
+      if (source.existsSync()) {
+        source.copySync('$destination/$name');
+      } else {
+        stdout.writeln(
+          'Warning: no $name in ${engineDir.path}. '
+          'Hot reload and DevTools need it with engines since Flutter 3.52.',
+        );
+      }
     }
-    engine.copySync('${libDir.path}/libflutter_engine.so');
 
     final String binaryName = executable.uri.pathSegments.last;
     final File bundled = executable.copySync('${bundleDir.path}/$binaryName');
     return ExtensionBuildResult(executableUri: bundled.absolute.uri);
   }
+}
+
+/// The directory of the engine library to build with.
+Directory _engineDirectory(ExtensionBuildContext context, String flutterRoot) {
+  if (engineOverride case final Directory directory) {
+    if (!File('${directory.path}/$kEngineLibrary').existsSync()) {
+      throw ToolExtensionException(
+        'FLUTTER_ENGINE_LIB_PATH is set, but there is no $kEngineLibrary in ${directory.path}.',
+      );
+    }
+    return directory;
+  }
+  if (context.buildMode == BuildMode.debug) {
+    final String? path = context.resolvedArtifacts[kDebugEngineArtifact.name];
+    if (path == null) {
+      throw ToolExtensionException('Missing ${kDebugEngineArtifact.name} artifact.');
+    }
+    return Directory(path);
+  }
+  final String? engineVersion = readEngineVersion(flutterRoot);
+  final Directory? local = engineVersion == null
+      ? null
+      : findLocalEngine(engineVersion, context.buildMode);
+  if (local == null) {
+    final String mode = context.buildMode.cliName;
+    throw ToolExtensionException(
+      'No $mode engine library for engine ${engineVersion ?? '(unknown version)'}. Flutter only '
+      'publishes debug ones: build it with `tools/flutter-fork build-engine $mode` in the flust '
+      'repository, or set FLUTTER_ENGINE_LIB_PATH to a directory with a $kEngineLibrary built '
+      'for this engine version.',
+    );
+  }
+  return local;
 }
 
 /// [BuildService] contributing `flutter build flust`.
@@ -248,23 +295,8 @@ String _encodeDartDefines(Map<String, String> defines) => <String>[
     base64.encode(utf8.encode('${entry.key}=${entry.value}')),
 ].join(',');
 
-/// The engine library that was actually linked, found through the search
-/// paths `flust-engine-sys`'s build script gave Cargo. Searching the target
-/// directory instead can pick up a stale library from an earlier build with a
-/// different SDK, whose Dart VM then rejects the kernel.
-File? _findEngineLibrary(List<String> linkedPaths) {
-  for (final dir in linkedPaths) {
-    final library = File('$dir/libflutter_engine.so');
-    if (library.existsSync()) {
-      return File(library.resolveSymbolicLinksSync());
-    }
-  }
-  return null;
-}
-
 /// Builds the runner's binary and returns the paths of the binaries cargo
-/// produced and the library search paths of the build scripts that link the
-/// engine.
+/// produced.
 ///
 /// The binary looks for the engine library and `libapp.so` in `lib/` next to
 /// itself (an `$ORIGIN/lib` run path), so the bundle runs without
@@ -272,7 +304,7 @@ File? _findEngineLibrary(List<String> linkedPaths) {
 /// only applies it to the binary: changing RUSTFLAGS instead would rebuild
 /// every dependency whenever plain `cargo build` and `flutter build`
 /// alternate.
-Future<(int, List<String>, List<String>)> _cargoBuild({
+Future<(int, List<String>)> _cargoBuild({
   required bool release,
   required String workingDirectory,
   required Map<String, String> environment,
@@ -290,7 +322,6 @@ Future<(int, List<String>, List<String>)> _cargoBuild({
     environment: environment,
   );
   final executables = <String>[];
-  final engineLibraryDirs = <String>[];
   final Future<void> stdoutDone = process.stdout
       .transform(const Utf8Decoder(allowMalformed: true))
       .transform(const LineSplitter())
@@ -308,22 +339,13 @@ Future<(int, List<String>, List<String>)> _cargoBuild({
           'target': {'kind': final List<Object?> kind},
         } when kind.contains('bin')) {
           executables.add(path);
-        } else if (message case {
-          'reason': 'build-script-executed',
-          'linked_libs': final List<Object?> linkedLibs,
-          'linked_paths': final List<Object?> linkedPaths,
-        } when linkedLibs.contains('flutter_engine')) {
-          // Entries may carry a `KIND=` prefix, as in `native=/path`.
-          engineLibraryDirs.addAll(
-            linkedPaths.whereType<String>().map((String p) => p.replaceFirst(RegExp(r'^\w+='), '')),
-          );
         }
       })
       .asFuture<void>();
   final Future<void> stderrDone = process.stderr.listen(stderr.add).asFuture<void>();
   final int exitCode = await process.exitCode;
   await (stdoutDone, stderrDone).wait;
-  return (exitCode, executables, engineLibraryDirs);
+  return (exitCode, executables);
 }
 
 Future<int> _run(String executable, List<String> arguments, {String? workingDirectory}) async {
