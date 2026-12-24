@@ -207,6 +207,14 @@ cmd_build_engine() {
         install -D -m755 "$engine_build_dir/engine/src/out/host_$mode/libflutter_engine.so" \
             "$dest/$mode/libflutter_engine.so"
         echo "installed $dest/$mode/libflutter_engine.so"
+        # The engine loads the Dart VM service from a library of its own. Only
+        # profile needs it: release has no VM service, and debug engines,
+        # which use a kernel file instead, aren't built here.
+        if [ "$mode" = profile ]; then
+            install -D -m755 "$engine_build_dir/engine/src/out/host_$mode/libvmservice_snapshot.so" \
+                "$dest/$mode/libvmservice_snapshot.so"
+            echo "installed $dest/$mode/libvmservice_snapshot.so"
+        fi
     done
 }
 
