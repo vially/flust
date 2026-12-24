@@ -28,6 +28,7 @@ fn run() -> Result<(), BuildError> {
     CargoInstruction::rerun_if_changed("embedder.h");
     CargoInstruction::rerun_if_changed("src/lib.rs");
     CargoInstruction::rerun_if_env_changed("FLUST_BUILD_MODE");
+    CargoInstruction::rerun_if_env_changed("FLUTTER_ENGINE_LIB_PATH");
     CargoInstruction::rerun_if_env_changed("FLUTTER_ROOT");
     // The build mode of the engine library, for `ENGINE_BUILD_MODE`.
     println!(
@@ -120,6 +121,13 @@ impl EngineLibraryBuildContext {
     fn print_extra_cargo_instructions(&self, library_path: &Path) {
         let library_dir = library_path.parent().unwrap();
         CargoInstruction::rustc_link_search(&library_dir.display().to_string());
+
+        // With an explicit library, the engine version of the SDK doesn't
+        // matter. Every `flutter` command touches the file it is read from, so
+        // watching it would rebuild all of Flust on each `flutter build flust`.
+        if matches!(self.engine_library, EngineLibraryLocation::Path(_)) {
+            return;
+        }
 
         let Some(flutter) = self.flutter.as_ref() else {
             CargoInstruction::warning(FLUTTER_SDK_MISSING_NO_REBUILD_WARNING);
