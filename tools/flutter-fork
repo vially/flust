@@ -2,9 +2,10 @@
 # Manage the Flutter SDK fork that flust's tool extension runs on.
 #
 # Tool extensions (RFC 510, https://github.com/flutter/rfc/pull/40) only
-# exist on Flutter's master channel, and some of the pieces flust needs are
-# still open pull requests. The fork carries them as a linear stack on top of
-# a pinned upstream master commit (the "base"):
+# exist on Flutter's master channel, where their API still changes. The fork
+# pins an upstream master commit (the "base") and carries, as a linear stack
+# on top of it, the pull requests flust needs that are still open (none at the
+# moment) and its own changes:
 #
 #     <base> ── [upstream] <PR> ── … ── [flust] <fork-only change> ── …
 #
