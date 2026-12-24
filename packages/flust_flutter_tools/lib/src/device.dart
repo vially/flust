@@ -148,7 +148,7 @@ final class FlustDeviceService extends DeviceService {
   }
 
   @override
-  Future<void> startLogStream({required String deviceId}) async {
+  Future<void> startLogStream({required String deviceId, String? appId}) async {
     _logStreams.add(deviceId);
     for (final String line in _pendingLogLines) {
       emitLogLine(deviceId: deviceId, line: line);

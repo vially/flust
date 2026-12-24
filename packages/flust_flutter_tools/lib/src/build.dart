@@ -39,9 +39,8 @@ final class FlustBuildTarget extends BuildTarget {
     final projectDir = Directory.fromUri(context.projectRoot);
     final Directory? runnerDir = findRunnerDirectory(projectDir);
     if (runnerDir == null) {
-      return ExtensionBuildResult(
-        success: false,
-        errorMessage: 'No Cargo.toml in ${projectDir.path}/flust or ${projectDir.path}.',
+      throw ToolExtensionException(
+        'No Cargo.toml in ${projectDir.path}/flust or ${projectDir.path}.',
       );
     }
     final String flutterRoot = Directory.fromUri(context.flutterRoot).path;
@@ -79,10 +78,7 @@ final class FlustBuildTarget extends BuildTarget {
       FlustDartBundle.targetName(context.buildMode),
     ], workingDirectory: projectDir.path);
     if (assembleExitCode != 0) {
-      return ExtensionBuildResult(
-        success: false,
-        errorMessage: 'flutter assemble failed with exit code $assembleExitCode.',
-      );
+      throw ToolExtensionException('flutter assemble failed with exit code $assembleExitCode.');
     }
 
     // 2. The Rust side. `flust-engine-sys` picks the engine library matching
@@ -104,16 +100,10 @@ final class FlustBuildTarget extends BuildTarget {
       environment: environment,
     );
     if (cargoExitCode != 0) {
-      return ExtensionBuildResult(
-        success: false,
-        errorMessage: 'Building the runner failed (cargo exit code $cargoExitCode).',
-      );
+      throw ToolExtensionException('Building the runner failed (cargo exit code $cargoExitCode).');
     }
     if (executables.length != 1) {
-      return ExtensionBuildResult(
-        success: false,
-        errorMessage: 'Expected the runner to build one binary, got: $executables.',
-      );
+      throw ToolExtensionException('Expected the runner to build one binary, got: $executables.');
     }
     final executable = File(executables.single);
 
@@ -132,15 +122,14 @@ final class FlustBuildTarget extends BuildTarget {
     }
     final String? icuData = context.resolvedArtifacts[BuiltInArtifacts.icuData.name];
     if (icuData == null) {
-      return const ExtensionBuildResult(success: false, errorMessage: 'Missing icuData artifact.');
+      throw ToolExtensionException('Missing icuData artifact.');
     }
     File(icuData).copySync('${dataDir.path}/icudtl.dat');
 
     final File? engine = _findEngineLibrary(engineLibraryDirs);
     if (engine == null) {
-      return ExtensionBuildResult(
-        success: false,
-        errorMessage: 'libflutter_engine.so not found in the library paths of the runner build: '
+      throw ToolExtensionException(
+        'libflutter_engine.so not found in the library paths of the runner build: '
             '$engineLibraryDirs.',
       );
     }
@@ -148,7 +137,7 @@ final class FlustBuildTarget extends BuildTarget {
 
     final String binaryName = executable.uri.pathSegments.last;
     final File bundled = executable.copySync('${bundleDir.path}/$binaryName');
-    return ExtensionBuildResult(success: true, executableUri: bundled.absolute.uri);
+    return ExtensionBuildResult(executableUri: bundled.absolute.uri);
   }
 }
 
@@ -179,8 +168,9 @@ const String _kLibApp = 'libapp.so';
 /// <output>/lib/libapp.so      (profile and release)
 /// ```
 ///
-/// There is no built-in AOT target yet, so profile and release depend on
-/// Flutter's internal `aot_snapshot_<mode>` targets by name
+/// There is no built-in AOT target yet
+/// (https://github.com/flutter/flutter/issues/197344), so profile and release
+/// depend on Flutter's internal `aot_elf_<mode>` targets by name
 /// (https://forge.lab.vially.dev/vially/flust/issues/29). The host registers
 /// them for android-arm, so the cache hashes that `gen_snapshot`, but they run
 /// the one for `-dTargetPlatform`.
@@ -204,7 +194,7 @@ final class FlustDartBundle extends AssembleTarget {
     if (buildMode == BuildMode.debug)
       BuiltInTargets.kernelSnapshot
     else
-      'aot_snapshot_${buildMode.cliName}',
+      'aot_elf_${buildMode.cliName}',
   ];
 
   @override
@@ -222,7 +212,7 @@ final class FlustDartBundle extends AssembleTarget {
       buildMode == BuildMode.debug ? ('app.dill', _kKernelBlob) : ('app.so', 'lib/$_kLibApp');
 
   @override
-  Future<ExtensionBuildResult> build(ExtensionAssembleContext context) async {
+  Future<void> build(ExtensionAssembleContext context) async {
     // Assets are linked rather than copied: an extension target can't declare
     // copy_assets' depfile, so a copy would go stale when only an asset changes
     // (this target only reruns when the snapshot does).
@@ -245,12 +235,11 @@ final class FlustDartBundle extends AssembleTarget {
     final (String snapshot, String destination) = _snapshot;
     final source = File.fromUri(context.buildDir.resolve(snapshot));
     if (!source.existsSync()) {
-      return ExtensionBuildResult(success: false, errorMessage: 'Missing ${source.path}.');
+      throw ToolExtensionException('Missing ${source.path}.');
     }
     final target = File.fromUri(context.outputDir.resolve(destination));
     target.parent.createSync(recursive: true);
     source.copySync(target.path);
-    return const ExtensionBuildResult(success: true);
   }
 }
 
