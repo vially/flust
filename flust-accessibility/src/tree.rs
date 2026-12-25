@@ -357,15 +357,14 @@ impl SemanticsTree {
             ]));
         }
 
-        // A label is what AccessKit calls a piece of text: its text is its
-        // value.
+        let mut is_named_by_tooltip = false;
         if role == Role::Label {
-            let text = if node.label.is_empty() {
-                &node.value
-            } else {
-                &node.label
-            };
-            built.set_value(text.as_str());
+            // A label is what AccessKit calls a piece of text: its text is
+            // its value.
+            built.set_value(plain_text(node));
+        } else if role == Role::Group {
+            // The value is part of the name: nobody asks a group for one.
+            built.set_label(plain_text(node));
         } else {
             if !node.label.is_empty() {
                 built.set_label(node.label.as_str());
@@ -374,6 +373,7 @@ impl SemanticsTree {
                 // button, has its tooltip to say what it is and nothing
                 // else. A screen reader reads the name of a node.
                 built.set_label(node.tooltip.as_str());
+                is_named_by_tooltip = true;
             }
             // The value of a text field is the text of its runs.
             if !node.value.is_empty() && text.is_none() {
@@ -417,7 +417,7 @@ impl SemanticsTree {
             built.set_description(node.hint.as_str());
         }
         // A tooltip that is the name already is not said twice.
-        if !node.tooltip.is_empty() && !(node.label.is_empty() && role != Role::Label) {
+        if !node.tooltip.is_empty() && !is_named_by_tooltip {
             built.set_tooltip(node.tooltip.as_str());
         }
         if !node.identifier.is_empty() {
@@ -623,6 +623,16 @@ fn translate_set_numeric_value(
     })
 }
 
+/// The label and the value of a node that no flag describes, as one text.
+fn plain_text(node: &FlutterSemanticsNode) -> String {
+    [&node.label, &node.value]
+        .into_iter()
+        .filter(|text| !text.trim().is_empty())
+        .map(String::as_str)
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
 /// What kind of thing a node is.
 ///
 /// The engine does not pass on the role a widget gives itself, only flags
@@ -679,17 +689,19 @@ fn role_of(node: &FlutterSemanticsNode) -> Role {
         return Role::ScrollView;
     }
 
-    let has_text = !node.label.is_empty() || !node.value.is_empty();
-    let has_one_text = node.label.is_empty() || node.value.is_empty();
-    if has_text
-        && has_one_text
-        && node.children_in_traversal_order.is_empty()
-        && !actions.contains(FlutterSemanticsAction::Tap)
-    {
-        return Role::Label;
+    // AccessKit leaves generic containers out, and only passes on what is in
+    // them. That is right for the many nodes that are only there for the
+    // layout, but text must not get lost with them. Flutter's own embedders
+    // make the same distinction between text and groups.
+    if plain_text(node).is_empty() {
+        Role::GenericContainer
+    } else if node.children_in_traversal_order.is_empty() {
+        // Even if it can be tapped. That does not make it a button: it can
+        // as well be a row that takes the focus. The action is passed on.
+        Role::Label
+    } else {
+        Role::Group
     }
-
-    Role::GenericContainer
 }
 
 #[cfg(test)]
@@ -960,12 +972,28 @@ mod tests {
         assert_eq!(flags(|_| {}), Role::Label);
 
         assert_eq!(role_of(&node(1, &[])), Role::GenericContainer);
+        assert_eq!(role_of(&node(1, &[2])), Role::GenericContainer);
+        assert_eq!(role_of(&labelled(1, " ")), Role::GenericContainer);
+        assert_eq!(
+            role_of(&FlutterSemanticsNode {
+                actions: FlutterSemanticsAction::Tap.into(),
+                ..node(1, &[2])
+            }),
+            Role::GenericContainer
+        );
         assert_eq!(
             role_of(&FlutterSemanticsNode {
                 label: "Group".into(),
                 ..node(1, &[2])
             }),
-            Role::GenericContainer
+            Role::Group
+        );
+        assert_eq!(
+            role_of(&FlutterSemanticsNode {
+                actions: FlutterSemanticsAction::Tap.into(),
+                ..labelled(1, "Row")
+            }),
+            Role::Label
         );
         assert_eq!(
             role_of(&FlutterSemanticsNode {
@@ -1048,6 +1076,70 @@ mod tests {
         assert_eq!(label.role(), Role::Label);
         assert_eq!(label.value(), Some("Hello"));
         assert_eq!(label.label(), None);
+    }
+
+    #[test]
+    fn a_group_is_named_after_its_text() {
+        let mut tree = SemanticsTree::new("Probe");
+        let group = FlutterSemanticsNode {
+            label: "Two unread messages".into(),
+            tooltip: "Messages".into(),
+            ..node(1, &[2])
+        };
+
+        let update = tree.apply(update(vec![
+            node(0, &[1]),
+            group,
+            labelled(2, "From Alice"),
+        ]));
+
+        let group = find(&update, NodeId(1));
+        assert_eq!(group.role(), Role::Group);
+        assert_eq!(group.label(), Some("Two unread messages"));
+        assert_eq!(group.tooltip(), Some("Messages"));
+        assert_eq!(group.children(), [NodeId(2)]);
+    }
+
+    #[test]
+    fn text_that_can_be_tapped_keeps_the_action() {
+        let mut tree = SemanticsTree::new("Probe");
+        let row = FlutterSemanticsNode {
+            actions: FlutterSemanticsAction::Tap.into(),
+            ..labelled(1, "Show more")
+        };
+
+        let update = tree.apply(update(vec![node(0, &[1]), row]));
+
+        let row = find(&update, NodeId(1));
+        assert_eq!(row.role(), Role::Label);
+        assert_eq!(row.value(), Some("Show more"));
+        assert!(row.supports_action(Action::Click));
+    }
+
+    #[test]
+    fn text_has_the_label_and_the_value() {
+        let mut tree = SemanticsTree::new("Probe");
+        let battery = FlutterSemanticsNode {
+            value: "80%".into(),
+            ..labelled(1, "Battery")
+        };
+        let disk = FlutterSemanticsNode {
+            label: "Disk".into(),
+            value: "half full".into(),
+            ..node(2, &[3])
+        };
+        let only_value = FlutterSemanticsNode {
+            value: "Home".into(),
+            ..node(3, &[])
+        };
+
+        let update = tree.apply(update(vec![node(0, &[1, 2]), battery, disk, only_value]));
+
+        assert_eq!(find(&update, NodeId(1)).value(), Some("Battery 80%"));
+        let disk = find(&update, NodeId(2));
+        assert_eq!(disk.label(), Some("Disk half full"));
+        assert_eq!(disk.value(), None);
+        assert_eq!(find(&update, NodeId(3)).value(), Some("Home"));
     }
 
     #[test]
