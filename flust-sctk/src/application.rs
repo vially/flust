@@ -314,20 +314,22 @@ impl SctkApplication {
             MouseCursorPlugin::new(mouse_cursor_handler.clone()),
         );
 
-        match read_gamepads() {
-            Ok(gamepad_events) => {
-                event_loop
-                    .handle()
-                    .insert_source(gamepad_events, |event, _, state| match event {
-                        calloop::channel::Event::Msg(event) => state.gamepad_event(event),
-                        calloop::channel::Event::Closed => {
-                            let events = state.gamepad_state.reset();
-                            state.send_gamepad_key_events(events);
-                        }
-                    })
-                    .map_err(|err| err.error)?;
+        if config.gamepad_input {
+            match read_gamepads() {
+                Ok(gamepad_events) => {
+                    event_loop
+                        .handle()
+                        .insert_source(gamepad_events, |event, _, state| match event {
+                            calloop::channel::Event::Msg(event) => state.gamepad_event(event),
+                            calloop::channel::Event::Closed => {
+                                let events = state.gamepad_state.reset();
+                                state.send_gamepad_key_events(events);
+                            }
+                        })
+                        .map_err(|err| err.error)?;
+                }
+                Err(err) => error!("Failed to start reading gamepads: {err}"),
             }
-            Err(err) => error!("Failed to start reading gamepads: {err}"),
         }
 
         let windows = Rc::new(SctkWindows::new(

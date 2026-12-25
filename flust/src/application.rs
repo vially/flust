@@ -104,6 +104,24 @@ impl ApplicationBuilder {
         self
     }
 
+    /// Whether game controllers are read, and their buttons sent to the app
+    /// as key events. On by default.
+    ///
+    /// An application that reads controllers itself, such as in a
+    /// [plugin](Application::add_plugin) for a library with its own input
+    /// system, turns it off: see [`BackendConfigSctk::gamepad_input`].
+    ///
+    /// This sets it on the current backend, so a later
+    /// [`Self::with_backend`] replaces it.
+    ///
+    /// [`BackendConfigSctk::gamepad_input`]: flust_runner_api::BackendConfigSctk::gamepad_input
+    pub fn with_gamepad_input(mut self, gamepad_input: bool) -> Self {
+        match &mut self.attributes.backend {
+            Backend::Sctk(config) => config.gamepad_input = gamepad_input,
+        }
+        self
+    }
+
     pub fn with_inner_size<S: Into<Size>>(mut self, size: S) -> Self {
         self.attributes.inner_size = Some(size.into());
         self

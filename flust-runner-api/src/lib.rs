@@ -31,12 +31,24 @@ pub struct BackendConfigSctk {
     /// then can it have more than one: Flutter does not combine a window
     /// the embedder creates with windows created from Dart.
     pub startup_window: bool,
+    /// Whether the application reads game controllers, and sends their
+    /// buttons to the app as key events. On by default.
+    ///
+    /// An application that reads them itself turns it off, or each press
+    /// may reach the app twice.
+    pub gamepad_input: bool,
 }
 
 impl BackendConfigSctk {
     /// See [`Self::startup_window`].
     pub fn with_startup_window(mut self, startup_window: bool) -> Self {
         self.startup_window = startup_window;
+        self
+    }
+
+    /// See [`Self::gamepad_input`].
+    pub fn with_gamepad_input(mut self, gamepad_input: bool) -> Self {
+        self.gamepad_input = gamepad_input;
         self
     }
 }
@@ -52,6 +64,7 @@ impl From<FlutterOpenGLTargetType> for BackendConfigSctk {
         Self {
             opengl_target_type,
             startup_window: true,
+            gamepad_input: true,
         }
     }
 }
