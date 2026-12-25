@@ -128,7 +128,7 @@ impl From<SctkKeyEvent> for KeyAction {
     }
 }
 
-struct GtkKeyActionModifiers(i32);
+pub(crate) struct GtkKeyActionModifiers(pub(crate) i32);
 
 impl From<Modifiers> for GtkKeyActionModifiers {
     fn from(modifiers: Modifiers) -> Self {
