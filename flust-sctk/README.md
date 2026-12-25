@@ -157,6 +157,7 @@ Buttons are named by their position, as on an Xbox controller: `gameButtonA` is 
 - **Release:** every key that goes down goes up again. If the window loses the focus while a button is held, the app gets a `synthesized` release right then, and the button does nothing until it is pressed again.
 - **Repeat:** a held direction repeats after 400 ms, then every 100 ms, as `KeyRepeatEvent`s. Other buttons don't repeat.
 - **Several controllers** act as one.
+- **Ignored controllers:** Flust leaves out the controllers that the environment asks games to ignore, see below.
 
 Nothing goes back by default: Flutter has no shortcut for `gameButtonB`. To have it close the dialog or page on top:
 
@@ -175,6 +176,18 @@ MaterialApp(
   // ...
 );
 ```
+
+### Ignored controllers
+
+Steam presents a controller of its own (`28de:11ff`) in place of the ones it handles, and lists those for games to ignore. An app that reads both also gets the presses that are meant for Steam's on-screen keyboard. Flust follows the variables as SDL does:
+
+- **`SDL_GAMECONTROLLER_IGNORE_DEVICES`** lists the controllers to ignore, as `0xVVVV/0xPPPP` (vendor and product in hexadecimal), separated by commas.
+- **`SDL_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT`** lists the only ones not to ignore. The other list does nothing then.
+- Either can be `@` and the path of a file with the list.
+
+Entries that are not valid are left out, with a warning. Without the variables, no controller is ignored. The app logs `gamepad N ignored` instead of `gamepad N connected` for those that are.
+
+Steam's own controller is always read, whatever the lists say. SDL only reads it if `SDL_GAMECONTROLLER_ALLOW_STEAM_VIRTUAL_GAMEPAD` is set, which Flust does not look at.
 
 ### Another input library
 
@@ -199,4 +212,4 @@ An app can read controllers with a library of its own instead, or next to Flust,
 
 ### Testing
 
-The `gamepad` scenarios use a virtual controller, which the whole machine sees: `tests/e2e/run.py --gamepad gamepad gamepad-off`. The unit tests only run with the feature: `cargo test -p flust-sctk --features gamepad`. See [`tests/e2e/README.md`](../tests/e2e/README.md).
+The `gamepad` scenarios use a virtual controller, which the whole machine sees: `tests/e2e/run.py --gamepad gamepad gamepad-off gamepad-ignored`. The unit tests only run with the feature: `cargo test -p flust-sctk --features gamepad`. See [`tests/e2e/README.md`](../tests/e2e/README.md).
