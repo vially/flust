@@ -2,7 +2,7 @@
 //! itself, and sends their buttons to the engine as key events.
 //!
 //! This module has the keys that buttons are, and [`GamepadState`], which
-//! decides what the engine is told.
+//! decides what the engine is told. The controllers are read in `reader`.
 
 use std::collections::HashMap;
 
@@ -17,6 +17,10 @@ use flust_plugins::keyevent::{KeyAction, KeyActionType};
 use smithay_client_toolkit::seat::keyboard::Modifiers;
 
 use crate::keyboard::GtkKeyActionModifiers;
+
+mod reader;
+
+pub(crate) use reader::read_gamepads;
 
 /// What a button of a controller is to Flutter. Buttons are named by their
 /// position, with the names they have on an Xbox controller: `A` is the
@@ -45,6 +49,10 @@ pub(crate) enum GamepadKey {
 }
 
 impl GamepadKey {
+    fn is_direction(self) -> bool {
+        matches!(self, Self::Up | Self::Down | Self::Left | Self::Right)
+    }
+
     /// The `LogicalKeyboardKey`: a `gameButton*`, or an arrow key.
     fn logical(self) -> FlutterLogicalKey {
         FlutterLogicalKey::new(match self {
@@ -292,6 +300,12 @@ impl GamepadState {
                 GamepadKeyEvent::new(key, FlutterKeyEventType::Up, device_type).synthesized()
             })
             .collect()
+    }
+
+    /// Forgets everything, for when controllers can not be read any longer.
+    pub(crate) fn reset(&mut self) -> Vec<GamepadKeyEvent> {
+        self.held.clear();
+        self.release_all()
     }
 
     fn is_held(&self, key: GamepadKey) -> bool {

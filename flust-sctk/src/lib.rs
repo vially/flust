@@ -2,8 +2,6 @@ pub mod application;
 mod egl;
 mod fractional;
 mod frame_clock;
-// Used once controllers are read.
-#[allow(dead_code)]
 mod gamepad;
 mod handler;
 mod key_mapping_gen;
