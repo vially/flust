@@ -42,7 +42,7 @@ use smithay_client_toolkit::{
     reexports::{calloop::LoopSignal, protocols::xdg::shell::client::xdg_toplevel::XdgToplevel},
     seat::{
         keyboard::{KeyEvent, Keysym, Modifiers},
-        pointer::{CursorIcon, PointerData, PointerDataExt, ThemedPointer},
+        pointer::{CursorIcon, PointerData, PointerDataExt, PointerThemeError, ThemedPointer},
     },
 };
 use smithay_clipboard::Clipboard;
@@ -869,6 +869,9 @@ impl PlatformHandler for SctkPlatformHandler {
 pub struct SctkMouseCursorHandler {
     conn: Connection,
     themed_pointer: Option<ThemedPointer>,
+    /// Whether it was logged that the theme does not even have the default
+    /// cursor.
+    warned_about_theme: bool,
 }
 
 impl SctkMouseCursorHandler {
@@ -876,6 +879,7 @@ impl SctkMouseCursorHandler {
         Self {
             conn,
             themed_pointer: None,
+            warned_about_theme: false,
         }
     }
 
@@ -910,12 +914,37 @@ impl MouseCursorHandler for SctkMouseCursorHandler {
 
         let cursor: SctkMouseCursor = kind.into();
 
-        match cursor.icon {
-            Some(icon) => themed_pointer
-                .set_cursor(&self.conn, icon)
-                .or(Err(MouseCursorError)),
-            None => themed_pointer.hide_cursor().or(Err(MouseCursorError)),
+        let Some(icon) = cursor.icon else {
+            return themed_pointer.hide_cursor().or(Err(MouseCursorError));
+        };
+
+        match set_cursor_or_default(icon, |icon| themed_pointer.set_cursor(&self.conn, icon)) {
+            // There is nothing the app can do about the theme of the system.
+            Err(PointerThemeError::CursorNotFound) => {
+                if !self.warned_about_theme {
+                    self.warned_about_theme = true;
+                    warn!("[plugin: mousecursor] The cursor theme has no default cursor");
+                }
+                Ok(())
+            }
+            result => result.or(Err(MouseCursorError)),
         }
+    }
+}
+
+/// Sets `icon`, or the default cursor if the theme does not have it.
+///
+/// Only matters without the cursor shape protocol: with it, the compositor
+/// draws the cursor, and the theme is not read.
+fn set_cursor_or_default(
+    icon: CursorIcon,
+    set_cursor: impl Fn(CursorIcon) -> Result<(), PointerThemeError>,
+) -> Result<(), PointerThemeError> {
+    match set_cursor(icon) {
+        Err(PointerThemeError::CursorNotFound) if icon != CursorIcon::Default => {
+            set_cursor(CursorIcon::Default)
+        }
+        result => result,
     }
 }
 
@@ -1129,4 +1158,69 @@ pub type SctkAsyncResult = Result<(), SctkAsyncError>;
 pub enum SctkAsyncError {
     #[error(transparent)]
     AshpdError(#[from] ashpd::Error),
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::RefCell;
+
+    use super::*;
+
+    /// Sets `icon` with a theme that only has the cursors in `theme`. Returns
+    /// the result, and the cursors that were asked for.
+    fn set_cursor(
+        icon: CursorIcon,
+        theme: &[CursorIcon],
+    ) -> (Result<(), PointerThemeError>, Vec<CursorIcon>) {
+        let asked = RefCell::new(Vec::new());
+        let result = set_cursor_or_default(icon, |icon| {
+            asked.borrow_mut().push(icon);
+            if theme.contains(&icon) {
+                Ok(())
+            } else {
+                Err(PointerThemeError::CursorNotFound)
+            }
+        });
+        (result, asked.into_inner())
+    }
+
+    #[test]
+    fn a_cursor_of_the_theme_is_set() {
+        let (result, asked) = set_cursor(
+            CursorIcon::Pointer,
+            &[CursorIcon::Default, CursorIcon::Pointer],
+        );
+        assert!(result.is_ok());
+        assert_eq!(asked, [CursorIcon::Pointer]);
+    }
+
+    #[test]
+    fn a_cursor_that_the_theme_lacks_becomes_the_default_one() {
+        let (result, asked) = set_cursor(CursorIcon::Pointer, &[CursorIcon::Default]);
+        assert!(result.is_ok());
+        assert_eq!(asked, [CursorIcon::Pointer, CursorIcon::Default]);
+    }
+
+    #[test]
+    fn a_theme_without_a_default_cursor_is_reported() {
+        let (result, asked) = set_cursor(CursorIcon::Pointer, &[]);
+        assert!(matches!(result, Err(PointerThemeError::CursorNotFound)));
+        assert_eq!(asked, [CursorIcon::Pointer, CursorIcon::Default]);
+
+        // The default cursor is not tried twice.
+        let (result, asked) = set_cursor(CursorIcon::Default, &[]);
+        assert!(matches!(result, Err(PointerThemeError::CursorNotFound)));
+        assert_eq!(asked, [CursorIcon::Default]);
+    }
+
+    #[test]
+    fn other_errors_do_not_fall_back() {
+        let asked = RefCell::new(Vec::new());
+        let result = set_cursor_or_default(CursorIcon::Pointer, |icon| {
+            asked.borrow_mut().push(icon);
+            Err(PointerThemeError::MissingEnterSerial)
+        });
+        assert!(matches!(result, Err(PointerThemeError::MissingEnterSerial)));
+        assert_eq!(asked.into_inner(), [CursorIcon::Pointer]);
+    }
 }
