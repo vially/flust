@@ -4,7 +4,7 @@
 //! This module has the keys that buttons are, and [`GamepadState`], which
 //! decides what the engine is told. The controllers are read in `reader`.
 
-use std::collections::HashMap;
+use std::{collections::HashMap, time::Duration};
 
 use flust_engine::{
     ffi::{
@@ -21,6 +21,11 @@ use crate::keyboard::GtkKeyActionModifiers;
 mod reader;
 
 pub(crate) use reader::read_gamepads;
+
+/// How long a direction is held before it repeats, and how often it does
+/// then. Slower than the keys of a keyboard: every repeat moves the focus.
+pub(crate) const REPEAT_DELAY: Duration = Duration::from_millis(400);
+pub(crate) const REPEAT_INTERVAL: Duration = Duration::from_millis(100);
 
 /// What a button of a controller is to Flutter. Buttons are named by their
 /// position, with the names they have on an Xbox controller: `A` is the
@@ -49,7 +54,8 @@ pub(crate) enum GamepadKey {
 }
 
 impl GamepadKey {
-    fn is_direction(self) -> bool {
+    /// Directions repeat while they are held, other buttons do not.
+    pub(crate) fn is_direction(self) -> bool {
         matches!(self, Self::Up | Self::Down | Self::Left | Self::Right)
     }
 
@@ -302,6 +308,16 @@ impl GamepadState {
             .collect()
     }
 
+    /// The event for `key` being held on, if it still is.
+    pub(crate) fn repeat(&self, key: GamepadKey) -> Option<GamepadKeyEvent> {
+        let &device_type = self.down.get(&key)?;
+        Some(GamepadKeyEvent::new(
+            key,
+            FlutterKeyEventType::Repeat,
+            device_type,
+        ))
+    }
+
     /// Forgets everything, for when controllers can not be read any longer.
     pub(crate) fn reset(&mut self) -> Vec<GamepadKeyEvent> {
         self.held.clear();
@@ -435,6 +451,18 @@ mod tests {
             summary(state.handle(release(a), false)),
             [(GamepadKey::A, Up, false)]
         );
+    }
+
+    #[test]
+    fn key_repeats_only_while_it_is_down() {
+        let mut state = GamepadState::default();
+        assert!(state.repeat(GamepadKey::Up).is_none());
+        state.handle(press(source(0, 1), GamepadKey::Up), true);
+        let event = state.repeat(GamepadKey::Up).unwrap();
+        assert_eq!(event.kind, FlutterKeyEventType::Repeat);
+        // Still held, but not in this window.
+        state.release_all();
+        assert!(state.repeat(GamepadKey::Up).is_none());
     }
 
     #[test]

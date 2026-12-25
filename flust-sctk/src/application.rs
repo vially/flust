@@ -50,7 +50,7 @@ use smithay_client_toolkit::{
         calloop::{
             self,
             timer::{TimeoutAction, Timer},
-            EventLoop, LoopHandle,
+            EventLoop, LoopHandle, RegistrationToken,
         },
         calloop_wayland_source::WaylandSource,
     },
@@ -84,7 +84,10 @@ use crate::{
     egl::new_wayland_render_context,
     fractional::FractionalScaleGlobals,
     frame_clock::FrameClock,
-    gamepad::{read_gamepads, GamepadEvent, GamepadKeyEvent, GamepadState},
+    gamepad::{
+        read_gamepads, GamepadEvent, GamepadKey, GamepadKeyEvent, GamepadState, REPEAT_DELAY,
+        REPEAT_INTERVAL,
+    },
     handler::{
         SctkAccessibilityHandler, SctkAsyncResult, SctkExitHandler, SctkKeyboardHandler,
         SctkMouseCursorHandler, SctkOpenGLCompositorHandlerFramebuffer, SctkOpenGLHandler,
@@ -141,6 +144,8 @@ pub struct SctkApplicationState {
     gamepad_state: GamepadState,
     /// The window that gamepad input goes to.
     gamepad_target: Option<FlutterViewId>,
+    /// The direction that repeats, the last one pressed, and its timer.
+    gamepad_repeat: Option<(GamepadKey, RegistrationToken)>,
 }
 
 impl SctkApplication {
@@ -360,6 +365,7 @@ impl SctkApplication {
             blocked_keys: HashSet::new(),
             gamepad_state: GamepadState::default(),
             gamepad_target: None,
+            gamepad_repeat: None,
         };
 
         Ok(Self { event_loop, state })
@@ -707,12 +713,48 @@ impl SctkApplicationState {
         self.send_gamepad_key_events(events);
     }
 
-    fn send_gamepad_key_events(&self, events: Vec<GamepadKeyEvent>) {
+    fn send_gamepad_key_events(&mut self, events: Vec<GamepadKeyEvent>) {
         for event in events {
+            match event.kind {
+                FlutterKeyEventType::Down if event.key.is_direction() => {
+                    self.stop_gamepad_repeat();
+                    self.start_gamepad_repeat(event.key);
+                }
+                FlutterKeyEventType::Up
+                    if self.gamepad_repeat.as_ref().map(|(key, _)| *key) == Some(event.key) =>
+                {
+                    self.stop_gamepad_repeat();
+                }
+                _ => {}
+            }
             self.send_key_event(GamepadKeyEvent {
                 modifiers: self.modifiers,
                 ..event
             });
+        }
+    }
+
+    fn start_gamepad_repeat(&mut self, key: GamepadKey) {
+        let timer = Timer::from_duration(REPEAT_DELAY);
+        let token = self
+            .loop_handle
+            .insert_source(timer, move |_event, _metadata, state| {
+                let blocked = state
+                    .gamepad_target
+                    .is_some_and(|view_id| state.windows.is_blocked(view_id));
+                let event = state.gamepad_state.repeat(key).filter(|_| !blocked);
+                state.send_gamepad_key_events(event.into_iter().collect());
+                TimeoutAction::ToDuration(REPEAT_INTERVAL)
+            });
+        match token {
+            Ok(token) => self.gamepad_repeat = Some((key, token)),
+            Err(err) => error!("Failed to repeat {key:?}: {err}"),
+        }
+    }
+
+    fn stop_gamepad_repeat(&mut self) {
+        if let Some((_, token)) = self.gamepad_repeat.take() {
+            self.loop_handle.remove(token);
         }
     }
 
