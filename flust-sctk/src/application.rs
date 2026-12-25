@@ -12,7 +12,7 @@ use dpi::LogicalSize;
 use flust_accessibility::Accessibility;
 use flust_engine::{
     builder::FlutterEngineBuilder,
-    ffi::{FlutterEngineDisplay, FlutterKeyEventDeviceType, FlutterKeyEventType},
+    ffi::{FlutterEngineDisplay, FlutterKeyEvent, FlutterKeyEventDeviceType, FlutterKeyEventType},
     plugins::{Plugin, PluginRegistrar},
     CreateError, FlutterEngine,
 };
@@ -22,9 +22,15 @@ use flust_engine::{
 };
 use flust_engine_sys::FlutterEngineGetCurrentTime;
 use flust_plugins::{
-    accessibility::AccessibilityPlugin, isolate::IsolatePlugin, keyevent::KeyEventPlugin,
-    lifecycle::LifecyclePlugin, localization::LocalizationPlugin, mousecursor::MouseCursorPlugin,
-    navigation::NavigationPlugin, platform::PlatformPlugin, system::SystemPlugin,
+    accessibility::AccessibilityPlugin,
+    isolate::IsolatePlugin,
+    keyevent::{KeyAction, KeyEventPlugin},
+    lifecycle::LifecyclePlugin,
+    localization::LocalizationPlugin,
+    mousecursor::MouseCursorPlugin,
+    navigation::NavigationPlugin,
+    platform::PlatformPlugin,
+    system::SystemPlugin,
     textinput::TextInputPlugin,
 };
 use flust_plugins::{keyboard::KeyboardPlugin, settings::SettingsPlugin};
@@ -614,7 +620,12 @@ impl SctkApplicationState {
         );
     }
 
-    fn send_key_event(&self, event: SctkKeyEvent) {
+    /// Sends a key event, of a keyboard or another device, to the view that
+    /// has focus.
+    fn send_key_event<E>(&self, event: E)
+    where
+        E: Clone + Into<FlutterKeyEvent> + Into<KeyAction>,
+    {
         self.engine.send_key_event(event.clone().into());
 
         // The `flutter/keyevent`'s are considered legacy but they are still
