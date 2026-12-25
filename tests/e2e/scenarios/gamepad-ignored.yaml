@@ -1,0 +1,39 @@
+# A game controller that the environment asks to ignore, as Steam does for
+# the ones that it presents a controller of its own for: the app gets no
+# keys for it.
+#
+# As with `gamepad`, `run.py` only runs this when it is asked to.
+# The app is the probe app, built by ../build-app.sh, run from its build
+# directory, where the Flutter bundle (data/) and the engine library (lib/)
+# sit next to it.
+app:
+  command: ./flust-e2e-probe
+  cwd: ../app/build/flust/debug/bundle
+  env:
+    RUST_LOG: info,flust_sctk::application=trace
+    LD_LIBRARY_PATH: lib
+    PROBE_GAMEPAD: "1"
+    SDL_GAMECONTROLLER_IGNORE_DEVICES: "0x054c/0x0ce6,0x045e/0x028e"
+
+session:
+  output:
+    size: 1280x800
+  window:
+    size: 624x464
+    position: [108, 108]
+
+steps:
+  - wait: stable
+  - wait: { for: log, match: "probe: focus 1" }
+  - exec: python3 ../tools/gamepad.py plug
+  - wait: { for: log, match: "gamepad 0 ignored: Flust E2E gamepad" }
+  - exec: python3 ../tools/gamepad.py tap a dpad_right
+  - exec: python3 ../tools/gamepad.py set left_x 1
+  - sleep: 300ms
+  - exec: python3 ../tools/gamepad.py unplug
+  - sleep: 300ms
+  - assert_log: { absent: "probe: key|gamepad: |gamepad 0 (dis)?connected" }
+  - assert_running
+
+analyze:
+  - run: python3 ../analyzers/app_log.py

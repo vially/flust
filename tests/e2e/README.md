@@ -187,8 +187,8 @@ With `PROBE_GAMEPAD=1` it shows three buttons in a row, and prints
 `probe: key down|repeat|up KEY (PHYSICAL KEY)`, with `, synthesized` in the
 parentheses if it is. With `PROBE_GAMEPAD=off` it does the same, but has
 Flust leave game controllers alone
-(`ApplicationBuilder::with_gamepad_input`). That is for the `gamepad` and
-`gamepad-off` scenarios.
+(`ApplicationBuilder::with_gamepad_input`). That is for the `gamepad`
+scenarios.
 
 With `PROBE_PLUGIN=1` its runner adds a plugin of its own
 (`app/src/plugin.rs`), which calls Dart from a thread three times. It
@@ -328,6 +328,7 @@ For the probe app:
 | `plugin` | A plugin of the app's own calls Dart from a thread |
 | `gamepad` | A controller plugged in while the app runs: its D-pad and stick move the focus, its buttons are keys, a held direction repeats, and what is held is released when the window loses the focus or the controller is unplugged |
 | `gamepad-off` | An app that has Flust leave controllers alone gets no keys from one |
+| `gamepad-ignored` | A controller that `SDL_GAMECONTROLLER_IGNORE_DEVICES` lists gives the app no keys |
 
 For the windowing app, with the framebuffer target only:
 

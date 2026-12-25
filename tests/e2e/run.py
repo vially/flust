@@ -59,6 +59,7 @@ SCENARIOS = [
     "plugin",
     "gamepad",
     "gamepad-off",
+    "gamepad-ignored",
     "windowing",
     "windowing-state",
     "windowing-dialog",
@@ -76,7 +77,7 @@ PRIVATE_BUS = {"semantics", "windows-semantics"}
 # does not read game controllers.
 FLUST_ONLY = {"semantics", "exit", "windows", "windows-startup", "windows-semantics", "startup-fullscreen", "plugin"}
 # These plug in a virtual game controller, for the whole machine.
-GAMEPAD = {"gamepad", "gamepad-off"}
+GAMEPAD = {"gamepad", "gamepad-off", "gamepad-ignored"}
 FLUST_ONLY |= GAMEPAD
 # These run the app with windows of its own, through Flutter's windowing API.
 WINDOWING = {"windowing", "windowing-state", "windowing-dialog", "windowing-popup"}
