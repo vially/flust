@@ -133,6 +133,44 @@ pub struct MethodChannel {
     codec: &'static dyn MethodCodec,
 }
 
+/// Invokes methods on a [`MethodChannel`] from any thread, for a plugin that
+/// has something to tell Dart from a thread of its own. See
+/// [`MethodChannel::sender`].
+#[derive(Clone)]
+pub struct MethodChannelSender {
+    name: String,
+    engine: FlutterEngineWeakRef,
+    codec: &'static dyn MethodCodec,
+}
+
+impl MethodChannelSender {
+    /// Invokes a Flutter method. On the platform thread that happens right
+    /// away, and from any other thread soon after, in the order of the calls.
+    ///
+    /// Does nothing once the engine is gone.
+    pub fn invoke_method<S, T>(&self, method: S, args: T)
+    where
+        S: Into<String>,
+        T: Serialize,
+    {
+        let Some(engine) = self.engine.upgrade() else {
+            return;
+        };
+        let buf = self.codec.encode_method_call(&codec::MethodCall {
+            method: method.into(),
+            args: to_value(args).expect("Failed to encode args to value"),
+        });
+        let channel = self.name.clone();
+        engine.run_on_platform_thread(move |engine| {
+            engine.send_platform_message(PlatformMessage {
+                channel: Cow::Owned(channel),
+                message: &buf,
+                response_handle: None,
+            });
+        });
+    }
+}
+
 impl MethodChannel {
     pub fn new<N, H>(name: N, method_handler: H, codec: &'static dyn MethodCodec) -> Self
     where
@@ -147,27 +185,22 @@ impl MethodChannel {
         }
     }
 
-    fn codec(&self) -> &'static dyn MethodCodec {
-        self.codec
-    }
-
     /// Invoke a flutter method using this channel
     pub fn invoke_method<S, T>(&self, method: S, args: T)
     where
         S: Into<String>,
         T: Serialize,
     {
-        if let Some(engine) = self.engine() {
-            let buf = self.codec().encode_method_call(&codec::MethodCall {
-                method: method.into(),
-                args: to_value(args).expect("Failed to encode args to value"),
-            });
+        self.sender().invoke_method(method, args);
+    }
 
-            engine.send_platform_message(PlatformMessage {
-                channel: Cow::Borrowed(self.name()),
-                message: &buf,
-                response_handle: None,
-            });
+    /// Returns what invokes methods on this channel from any thread. The
+    /// channel itself stays on the platform thread.
+    pub fn sender(&self) -> MethodChannelSender {
+        MethodChannelSender {
+            name: self.name.clone(),
+            engine: self.engine.clone(),
+            codec: self.codec,
         }
     }
 
@@ -258,5 +291,16 @@ impl Channel for MethodChannel {
         };
 
         self.method_handler.borrow_mut().on_method_call(call);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sender_can_be_used_from_any_thread() {
+        fn is_send_and_sync<T: Send + Sync + 'static>() {}
+        is_send_and_sync::<MethodChannelSender>();
     }
 }

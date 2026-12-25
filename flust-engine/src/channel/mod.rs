@@ -9,7 +9,9 @@ use crate::{FlutterEngine, FlutterEngineWeakRef};
 pub use self::{
     message_channel::{Message, MessageChannel, MessageHandler},
     // event_channel::EventChannel,
-    method_channel::{MethodCall, MethodCallHandler, MethodChannel, MethodError},
+    method_channel::{
+        MethodCall, MethodCallHandler, MethodChannel, MethodChannelSender, MethodError,
+    },
     registry::ChannelRegistry,
 };
 use crate::channel::platform_message::{PlatformMessage, PlatformMessageResponseHandle};
