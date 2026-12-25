@@ -19,6 +19,7 @@ use smithay_client_toolkit::seat::keyboard::Modifiers;
 use crate::keyboard::GtkKeyActionModifiers;
 
 mod reader;
+mod stick;
 
 pub(crate) use reader::read_gamepads;
 

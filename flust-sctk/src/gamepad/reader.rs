@@ -1,19 +1,26 @@
 //! Reads the controllers, on a thread of its own: gilrs can wait for their
 //! events, but does not say what it waits on, so the event loop can not.
 
-use std::{io, thread, time::Duration};
+use std::{collections::HashMap, io, thread, time::Duration};
 
 use flust_engine::ffi::FlutterKeyEventDeviceType;
-use gilrs::{ev::Code, Button, EventType, Gilrs, GilrsBuilder};
+use gilrs::{ev::Code, Axis, Button, EventType, Gilrs, GilrsBuilder};
 use smithay_client_toolkit::reexports::calloop::channel::{channel, Channel, Sender};
 use tracing::{info, warn};
 
-use super::{GamepadEvent, GamepadKey, GamepadSource};
+use super::{
+    stick::{Stick, StickAxis},
+    GamepadEvent, GamepadKey, GamepadSource,
+};
 
 /// How far a trigger is pulled, of 1, when it counts as pressed, and as
 /// released again.
 const TRIGGER_PRESSED: f32 = 0.5;
 const TRIGGER_RELEASED: f32 = 0.4;
+
+/// The left stick as a [`GamepadSource::control`]: it is one, with several
+/// keys. Buttons have the kernel's codes, which are all smaller.
+const LEFT_STICK: u32 = u32::MAX;
 
 /// Starts reading the controllers, those that are connected and those that
 /// will be. The channel closes if that stops working.
@@ -42,6 +49,7 @@ fn run(sender: Sender<GamepadEvent>) {
         log_connected(&gilrs, id);
     }
 
+    let mut left_sticks = HashMap::new();
     loop {
         let Some(event) = gilrs.next_event_blocking(None) else {
             // Not an event of a controller that gilrs reads, or waiting
@@ -52,7 +60,7 @@ fn run(sender: Sender<GamepadEvent>) {
         if event.event == EventType::Connected {
             log_connected(&gilrs, event.id);
         }
-        if let Some(event) = gamepad_event(event.id.into(), event.event) {
+        if let Some(event) = gamepad_event(event.id.into(), event.event, &mut left_sticks) {
             if sender.send(event).is_err() {
                 // The application is gone.
                 return;
@@ -72,7 +80,14 @@ fn log_connected(gilrs: &Gilrs, id: gilrs::GamepadId) {
     );
 }
 
-fn gamepad_event(gamepad: usize, event: EventType) -> Option<GamepadEvent> {
+/// Returns what the application has to know about `event`, if anything. A
+/// stick sends events all the time while it moves, which are not to wake it
+/// up unless its direction changes.
+fn gamepad_event(
+    gamepad: usize,
+    event: EventType,
+    left_sticks: &mut HashMap<usize, Stick>,
+) -> Option<GamepadEvent> {
     let source = |code: Code| GamepadSource {
         gamepad,
         control: code.into_u32(),
@@ -89,7 +104,28 @@ fn gamepad_event(gamepad: usize, event: EventType) -> Option<GamepadEvent> {
         EventType::ButtonReleased(_, code) => Some(GamepadEvent::Released {
             source: source(code),
         }),
+        EventType::AxisChanged(axis, value, _) => {
+            let axis = match axis {
+                Axis::LeftStickX => StickAxis::X,
+                Axis::LeftStickY => StickAxis::Y,
+                _ => return None,
+            };
+            let direction = left_sticks.entry(gamepad).or_default().moved(axis, value)?;
+            let source = GamepadSource {
+                gamepad,
+                control: LEFT_STICK,
+            };
+            Some(match direction {
+                Some(key) => GamepadEvent::Pressed {
+                    source,
+                    key,
+                    device_type: FlutterKeyEventDeviceType::Joystick,
+                },
+                None => GamepadEvent::Released { source },
+            })
+        }
         EventType::Disconnected => {
+            left_sticks.remove(&gamepad);
             info!("gamepad {gamepad} disconnected");
             Some(GamepadEvent::Disconnected { gamepad })
         }
