@@ -15,6 +15,7 @@ mod sync;
 #[cfg(feature = "testing")]
 mod testing;
 mod toplevel;
+mod touch;
 pub mod window;
 mod windowing;
 mod windows;

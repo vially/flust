@@ -76,6 +76,7 @@ use wayland_client::{
         wl_pointer::WlPointer,
         wl_seat::WlSeat,
         wl_surface::WlSurface,
+        wl_touch::WlTouch,
     },
     ConnectError, Connection, Proxy, QueueHandle,
 };
@@ -104,6 +105,7 @@ use crate::{
 
 #[cfg(feature = "gamepad")]
 mod gamepad;
+mod touch;
 
 pub struct SctkApplication {
     event_loop: EventLoop<'static, SctkApplicationState>,
@@ -128,6 +130,8 @@ pub struct SctkApplicationState {
     active_state: HashMap<FlutterViewId, bool>,
     pointers: HashMap<ObjectId, WlPointer>,
     keyboards: HashMap<ObjectId, WlKeyboard>,
+    /// The touchscreen of each seat that has one.
+    touchscreens: HashMap<ObjectId, WlTouch>,
     plugins: Rc<RwLock<PluginRegistrar>>,
     mouse_cursor_handler: Arc<Mutex<SctkMouseCursorHandler>>,
     keyboard_handler: Arc<Mutex<SctkKeyboardHandler>>,
@@ -333,6 +337,7 @@ impl SctkApplication {
             windows,
             pointers: HashMap::new(),
             keyboards: HashMap::new(),
+            touchscreens: HashMap::new(),
             active_state: HashMap::new(),
             shm_state,
             registry_state,
@@ -485,6 +490,9 @@ impl SctkApplicationState {
         if !self.is_engine_running() {
             return None;
         }
+
+        // What no `wl_touch.frame` came for: see `application/touch.rs`.
+        self.windows.send_touches();
 
         let frame_interval = self.get_frame_interval_in_nanos();
         let now = unsafe { FlutterEngineGetCurrentTime() };
@@ -1056,8 +1064,9 @@ impl SeatHandler for SctkApplicationState {
         // not needed for current implementation
     }
 
-    fn remove_seat(&mut self, _conn: &Connection, _qh: &QueueHandle<Self>, _seat: WlSeat) {
-        // not needed for current implementation
+    fn remove_seat(&mut self, _conn: &Connection, _qh: &QueueHandle<Self>, seat: WlSeat) {
+        // Its capabilities are not removed first.
+        self.remove_touchscreen(&seat);
     }
 
     fn new_capability(
@@ -1127,6 +1136,10 @@ impl SeatHandler for SctkApplicationState {
                 self.keyboards.remove(&seat.id());
             }
         }
+
+        if capability == Capability::Touch {
+            self.add_touchscreen(qh, seat);
+        }
     }
 
     fn remove_capability(
@@ -1146,6 +1159,10 @@ impl SeatHandler for SctkApplicationState {
 
         if capability == Capability::Keyboard {
             self.keyboards.remove(&seat.id());
+        }
+
+        if capability == Capability::Touch {
+            self.remove_touchscreen(&seat);
         }
     }
 }

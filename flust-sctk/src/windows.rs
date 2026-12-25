@@ -1,5 +1,5 @@
 use std::{
-    cell::{Cell, RefCell},
+    cell::{Cell, RefCell, RefMut},
     collections::HashMap,
 };
 
@@ -16,6 +16,7 @@ use wayland_client::{protocol::wl_seat::WlSeat, QueueHandle};
 use crate::{
     application::SctkApplicationState,
     popup::{PopupInput, PopupKind, PopupPlacement},
+    touch::Touches,
     window::{
         SctkFlutterWindow, SctkFlutterWindowCreateError, SctkModalParent, SctkPopupAttributes,
         SctkRendering, SctkShell, SctkViewState, SctkWindowAttributes, SizeConstraints,
@@ -46,8 +47,11 @@ pub(crate) struct SctkWindows {
     is_engine_running: Cell<bool>,
     accessibility: Accessibility,
     loop_signal: LoopSignal,
-    /// The seat and serial of the user's last press or key.
+    /// The seat and serial of the user's last press, touch or key.
     last_input: RefCell<Option<(WlSeat, u32)>>,
+    /// The fingers on the windows. Here, because Dart can destroy a window
+    /// that has some.
+    touches: RefCell<Touches>,
 }
 
 impl SctkWindows {
@@ -80,6 +84,7 @@ impl SctkWindows {
             accessibility,
             loop_signal,
             last_input: RefCell::default(),
+            touches: RefCell::default(),
         }
     }
 
@@ -280,8 +285,31 @@ impl SctkWindows {
             .collect()
     }
 
-    /// The seat and serial of the user's last press or key, for a popup's
-    /// grab.
+    /// The fingers on the windows. What is done to them is sent to the
+    /// engine by `send_touches`.
+    pub(crate) fn touches(&self) -> RefMut<'_, Touches> {
+        self.touches.borrow_mut()
+    }
+
+    /// Sends the engine what the fingers did since the last call.
+    pub(crate) fn send_touches(&self) {
+        // Taken out first: Dart runs while they are sent, and may destroy a
+        // window, which ends its touches.
+        let events = self.touches().take_events();
+        if events.is_empty() {
+            return;
+        }
+        let Some(engine) = self.engine.upgrade() else {
+            return;
+        };
+        engine.send_pointer_events(events.into_iter().filter_map(|event| {
+            let window = self.get(event.view_id)?;
+            Some(event.to_pointer_event(window.scale_factor()))
+        }));
+    }
+
+    /// The seat and serial of the user's last press, touch or key, for a
+    /// popup's grab.
     pub(crate) fn set_last_input(&self, seat: WlSeat, serial: u32) {
         *self.last_input.borrow_mut() = Some((seat, serial));
     }
@@ -367,7 +395,13 @@ impl SctkWindows {
             return Ok(());
         };
 
+        // First: Dart may run below, and must not destroy the window again.
         window.set_view_state(SctkViewState::Removing);
+        // While the engine has the view: it ignores events of others. When
+        // Dart is what destroys the window, the engine only gets to these
+        // after the view is gone, and there is nothing left to tell then.
+        self.touches().end_view(view_id);
+        self.send_touches();
         // A popup goes right away: popups with a grab have to be destroyed
         // in order, the topmost first, and a new one may be opened next.
         window.dismiss();

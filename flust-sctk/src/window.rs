@@ -924,6 +924,11 @@ impl SctkFlutterWindow {
             .to_logical(scale_factor)
     }
 
+    /// How many physical pixels a logical one is.
+    pub(crate) fn scale_factor(&self) -> f64 {
+        self.inner.load_current_scale_factor()
+    }
+
     /// The window's state in the last configure.
     pub(crate) fn toplevel_state(&self) -> ToplevelConfigure {
         *self.inner.toplevel_state.lock().unwrap()
