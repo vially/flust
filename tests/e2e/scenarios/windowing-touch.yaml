@@ -1,0 +1,72 @@
+# Touches in an app with several windows: a finger is for the window it went
+# down on, popups and modal dialogs do with it what they do with a click, and a
+# window can go while there is a finger on it. See touch.yaml for where the
+# touches come from, and windowing.yaml for the app.
+app:
+  command: python3 ../../../../../tools/touch.py run ./flust-e2e-windowing
+  cwd: ../windowing-app/build/flust/debug/bundle
+  env:
+    RUST_LOG: info
+    LD_LIBRARY_PATH: lib
+    # For the serial of the popup's grab.
+    WAYLAND_DEBUG: "1"
+
+session:
+  output:
+    size: 1280x800
+    background: "#ff00ff"
+  window:
+    position: [40, 40]
+    border: { width: 8, color: "#00ff00" }
+
+steps:
+  - wait: { for: windows, count: 1 }
+  - wait: { for: log, match: "main: size 480x360 activated true" }
+
+  # A long press opens a popup, while the finger is down: its grab has the
+  # serial of the touch, and ../tools/touch.py counts those from a million.
+  - mark: popup
+  - exec: python3 ../tools/touch.py down 0 300 300
+  - wait: { for: log, match: "popup 1: offset 20,50 size 160x100" }
+  - assert_log: { match: "xdg_popup#\\d+\\.grab\\(wl_seat#\\d+, 100\\d{4}\\)" }
+  - exec: python3 ../tools/touch.py up 0
+  - wait: stable
+  - exec: python3 ../tools/touch.py --window 2 tap 80 50
+  - wait: { for: log, match: "popup 1: tap" }
+  # A touch outside dismisses it, and goes no further.
+  - exec: python3 ../tools/touch.py tap 400 300
+  - wait: { for: log, match: "popup 1: destroyed" }
+  - sleep: 300ms
+  - assert_log: { absent: "main: tap" }
+
+  - mark: modal
+  - key: d
+  - wait: { for: log, match: "dialog 1: size 300x200 activated true" }
+  - exec: python3 ../tools/touch.py tap 400 300
+  - sleep: 300ms
+  - assert_log: { absent: "main: tap" }
+  - close: { window: { title: "^dialog 1$" } }
+  - wait: { for: log, match: "dialog 1: destroyed" }
+
+  - mark: closed while touched
+  - exec: python3 ../tools/touch.py tap 400 300
+  - wait: { for: log, match: "main: tap" }
+  - wait: { for: log, match: "window 1: size 320x240 activated true" }
+  - exec: python3 ../tools/touch.py --window 4 down 0 100 100
+  - key: w
+  - wait: { for: log, match: "window 1: destroyed" }
+  - wait: { for: windows, count: 1 }
+  - exec: python3 ../tools/touch.py up 0
+  # The next finger is the same device for the engine.
+  - exec: python3 ../tools/touch.py tap 400 300
+  - wait: { for: log, match: "window 2: size 320x240 activated true" }
+  - assert_running
+
+  - mark: exit
+  - close: { window: { title: "^main$" } }
+  - wait: { for: log, match: "main: destroyed, exiting" }
+  - wait: { for: exit }
+  - assert_exit: 0
+
+analyze:
+  - run: python3 ../analyzers/app_log.py

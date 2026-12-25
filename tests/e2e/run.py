@@ -57,6 +57,8 @@ SCENARIOS = [
     "semantics",
     "shapes",
     "plugin",
+    "touch",
+    "touch-no-frames",
     "gamepad",
     "gamepad-off",
     "gamepad-ignored",
@@ -64,6 +66,7 @@ SCENARIOS = [
     "windowing-state",
     "windowing-dialog",
     "windowing-popup",
+    "windowing-touch",
 ]
 # These read the app through the accessibility API of the desktop, which has
 # to be switched on for that. They get a session of their own, so that
@@ -73,14 +76,16 @@ PRIVATE_BUS = {"semantics", "windows-semantics"}
 # logs, Flutter's own Linux embedder exits with code 0 whatever exit code
 # the app asks for, which `exit` checks, the `windows` ones use Flust's
 # test hook for windows, `startup-fullscreen` is about an option of Flust's
-# runner, `plugin` about a plugin in Rust, and Flutter's own Linux embedder
-# does not read game controllers.
+# runner, `plugin` about a plugin in Rust, the `touch` ones count on how Flust
+# numbers fingers, and Flutter's own Linux embedder does not read game
+# controllers.
 FLUST_ONLY = {"semantics", "exit", "windows", "windows-startup", "windows-semantics", "startup-fullscreen", "plugin"}
+FLUST_ONLY |= {"touch", "touch-no-frames"}
 # These plug in a virtual game controller, for the whole machine.
 GAMEPAD = {"gamepad", "gamepad-off", "gamepad-ignored"}
 FLUST_ONLY |= GAMEPAD
 # These run the app with windows of its own, through Flutter's windowing API.
-WINDOWING = {"windowing", "windowing-state", "windowing-dialog", "windowing-popup"}
+WINDOWING = {"windowing", "windowing-state", "windowing-dialog", "windowing-popup", "windowing-touch"}
 FLUST_ONLY |= WINDOWING
 # Windows that the app creates can not be drawn into straight: these only
 # run with the framebuffer target.

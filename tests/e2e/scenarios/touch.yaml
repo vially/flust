@@ -1,0 +1,88 @@
+# A touchscreen: taps, a swipe that scrolls a list, a pinch, and touches that
+# the compositor takes over. The app shows a list in its left half, and an area
+# for gestures in the right one. It prints what the engine sends it for touches,
+# a line for each packet.
+#
+# The touchscreen is not sway's, which has none: ../tools/touch.py runs the app
+# and adds it.
+# The app is the probe app, built by ../build-app.sh, run from its build
+# directory, where the Flutter bundle (data/) and the engine library (lib/)
+# sit next to it.
+app:
+  command: python3 ../../../../../tools/touch.py run ./flust-e2e-probe
+  cwd: ../app/build/flust/debug/bundle
+  env:
+    RUST_LOG: info,flust_sctk::application=debug
+    LD_LIBRARY_PATH: lib
+    PROBE_TOUCH: "1"
+
+session:
+  output:
+    size: 1280x800
+  window:
+    size: 624x464
+    position: [108, 108]
+
+steps:
+  - wait: stable
+
+  - mark: tap
+  - exec: python3 ../tools/touch.py tap 400 200
+  - wait: { for: log, match: "probe: touch add 0 at 400,200; down 0 at 400,200$" }
+  - wait: { for: log, match: "probe: touch up 0 at 400,200; remove 0 at 400,200$" }
+  - wait: { for: log, match: "probe: tapped by touch" }
+
+  # The list follows the finger.
+  - mark: swipe
+  - exec: python3 ../tools/touch.py swipe 100 400 0 -150
+  - wait: { for: log, match: "probe: list at 150$" }
+  - screenshot: scrolled
+  - exec: python3 ../tools/touch.py swipe 100 100 0 300
+  - wait: { for: log, match: "probe: list at 0$" }
+
+  # Both fingers in one packet, as they are in one frame.
+  - mark: pinch
+  - exec: python3 ../tools/touch.py down 0 440 200 1 480 200
+  - wait: { for: log, match: "probe: touch add 0 at 440,200; down 0 at 440,200; add 1 at 480,200; down 1 at 480,200$" }
+  - exec: python3 ../tools/touch.py move 0 420 200 1 500 200
+  - wait: { for: log, match: "probe: touch move 0 at 420,200; move 1 at 500,200$" }
+  - exec: python3 ../tools/touch.py move 0 380 200 1 540 200
+  - wait: { for: log, match: "probe: scale [2-4]\\.\\d\\d" }
+  - exec: python3 ../tools/touch.py up 0 1
+  - wait: { for: log, match: "probe: scale ended" }
+
+  - mark: out of the window
+  - exec: python3 ../tools/touch.py down 0 600 440
+  - exec: python3 ../tools/touch.py move 0 700 -30
+  - wait: { for: log, match: "probe: touch move 0 at 700,-30$" }
+  - exec: python3 ../tools/touch.py up 0
+
+  # No tap comes of it, and the next touch works.
+  - mark: cancel
+  - exec: python3 ../tools/touch.py down 0 410 210 1 450 210
+  - exec: python3 ../tools/touch.py cancel
+  - wait: { for: log, match: "probe: touch cancel 0 at 410,210; remove 0 at 410,210; cancel 1 at 450,210; remove 1 at 450,210$" }
+  - exec: python3 ../tools/touch.py tap 420 220
+  - wait: { for: log, match: "probe: touch up 0 at 420,220; remove 0 at 420,220$" }
+
+  - mark: unplugged
+  - exec: python3 ../tools/touch.py down 0 430 230
+  # Long enough for the app to take it for the start of a tap.
+  - sleep: 200ms
+  - exec: python3 ../tools/touch.py unplug
+  - wait: { for: log, match: "touchscreen removed" }
+  - wait: { for: log, match: "probe: touch cancel 0 at 430,230; remove 0 at 430,230$" }
+  - wait: { for: log, match: "probe: tap cancelled" }
+  - exec: python3 ../tools/touch.py plug
+  - sleep: 200ms
+  - exec: python3 ../tools/touch.py tap 440 240
+  - wait: { for: log, match: "probe: touch up 0 at 440,240; remove 0 at 440,240$" }
+
+  # The pointer is still a mouse, next to it.
+  - mark: pointer
+  - click: [450, 250]
+  - wait: { for: log, match: "probe: tapped by mouse" }
+  - assert_running
+
+analyze:
+  - run: python3 ../analyzers/app_log.py

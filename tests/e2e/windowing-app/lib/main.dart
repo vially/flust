@@ -30,8 +30,8 @@
 // - `w`: destroy the window.
 //
 // A tap in a window prints `<title>: tap`, and a tap in the main window
-// opens a new window. A window that is asked to close is destroyed (the
-// default of the delegates).
+// opens a new window. A long press opens a popup, as `p` does. A window that
+// is asked to close is destroyed (the default of the delegates).
 
 // The windowing API is internal until it is stable.
 // ignore_for_file: invalid_use_of_internal_member, implementation_imports
@@ -427,6 +427,7 @@ class _ProbeWindowState extends State<ProbeWindow> {
             openWindow(context);
           }
         },
+        onLongPress: () => openPopup(context, controller),
         child: ColoredBox(
           color: widget.color,
           child: switch (widget.size) {

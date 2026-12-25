@@ -33,6 +33,8 @@
 // - `PROBE_GAMEPAD=1`: show three buttons in a row instead, and print the
 //   key events, for the tests of game controllers. With
 //   `PROBE_GAMEPAD=off`, the runner has Flust leave controllers alone.
+// - `PROBE_TOUCH=1`: show a list and an area for gestures instead, and print
+//   what fingers do, for the tests of touchscreens.
 // - `PROBE_PLUGIN=1`: have the runner's own plugin call this app from a
 //   thread, and print the calls.
 import 'dart:async';
@@ -40,6 +42,7 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
@@ -57,6 +60,11 @@ void main() {
         builder: (BuildContext context, _) => const GamepadProbe(),
       ),
     );
+    return;
+  }
+  if (Platform.environment['PROBE_TOUCH'] == '1') {
+    _printTouches();
+    runApp(const TouchProbe());
     return;
   }
   if (Platform.environment['PROBE_PLUGIN'] == '1') {
@@ -80,6 +88,82 @@ void _listenToPlugin() {
     print('probe: plugin ${call.method} ${call.arguments}');
   });
   channel.invokeMethod<void>('start');
+}
+
+/// Prints what fingers do, a line for each packet that the engine sends:
+/// what the compositor says happened at once is to be in one packet.
+void _printTouches() {
+  final ui.PlatformDispatcher dispatcher =
+      WidgetsFlutterBinding.ensureInitialized().platformDispatcher;
+  final ui.PointerDataPacketCallback? handle = dispatcher.onPointerDataPacket;
+  dispatcher.onPointerDataPacket = (ui.PointerDataPacket packet) {
+    final List<String> touches = <String>[
+      for (final ui.PointerData data in packet.data)
+        if (data.kind == ui.PointerDeviceKind.touch)
+          // Flust numbers the devices of fingers from here.
+          '${data.change.name} ${data.device - (2 << 28)} at '
+              '${data.physicalX.round()},${data.physicalY.round()}',
+    ];
+    if (touches.isNotEmpty) {
+      print('probe: touch ${touches.join('; ')}');
+    }
+    handle?.call(packet);
+  };
+}
+
+/// A list in the left half, and an area that takes taps and pinches in the
+/// right one. Prints where the list is once it is still, and the gestures.
+class TouchProbe extends StatelessWidget {
+  const TouchProbe({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Directionality(
+      textDirection: TextDirection.ltr,
+      child: MediaQuery.fromView(
+        view: View.of(context),
+        child: ColoredBox(
+          color: backgroundColor,
+          child: Row(
+            children: <Widget>[
+              Expanded(
+                child: NotificationListener<ScrollEndNotification>(
+                  onNotification: (ScrollEndNotification notification) {
+                    print('probe: list at '
+                        '${notification.metrics.pixels.round()}');
+                    return false;
+                  },
+                  child: ListView.builder(
+                    itemExtent: 50,
+                    itemCount: 100,
+                    itemBuilder: (_, int i) => ColoredBox(
+                      color: i.isEven ? barColor : backgroundColor,
+                      child: Text('Item $i'),
+                    ),
+                  ),
+                ),
+              ),
+              Expanded(
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTapUp: (TapUpDetails details) =>
+                      print('probe: tapped by ${details.kind.name}'),
+                  onTapCancel: () => print('probe: tap cancelled'),
+                  onScaleUpdate: (ScaleUpdateDetails details) {
+                    if (details.pointerCount > 1) {
+                      print('probe: scale ${details.scale.toStringAsFixed(2)}');
+                    }
+                  },
+                  onScaleEnd: (_) => print('probe: scale ended'),
+                  child: const SizedBox.expand(),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 /// Three buttons in a row, the first with the focus. Prints every key event,

@@ -190,6 +190,13 @@ Flust leave game controllers alone
 (`ApplicationBuilder::with_gamepad_input`). That is for the `gamepad`
 scenarios.
 
+With `PROBE_TOUCH=1` it shows a list in its left half, and an area for
+gestures in the right one. It prints what the engine sends it for touches,
+a line for each packet (`probe: touch add 0 at 10,20; down 0 at 10,20`,
+with the fingers counted from 0, in physical pixels), where the list is
+once it is still (`probe: list at N`), and the gestures (`probe: tapped by
+touch`, `probe: scale N`). That is for the `touch` scenarios.
+
 With `PROBE_PLUGIN=1` its runner adds a plugin of its own
 (`app/src/plugin.rs`), which calls Dart from a thread three times. It
 prints `probe: plugin tick N` for each, for the `plugin` scenario.
@@ -217,7 +224,8 @@ maximizes or restores the window, `f` makes it fullscreen or restores it
 destroys it. A dialog prints only its size and whether it is activated, a
 popup its offset from its parent and its size (`popup 1: offset 20,50 size
 160x100`), and a tooltip its size. A
-tap in any window prints `<title>: tap`. A window that the compositor
+tap in any window prints `<title>: tap`, and a long press opens a popup, as
+`p` does. A window that the compositor
 asks to close is destroyed, with `<title>: destroyed`. When the main
 window is, the app exits, after `main: destroyed, exiting`.
 
@@ -286,6 +294,29 @@ accessibility is off once it exits. The scenario ends with that.
 Flutter's GTK embedder is not put through this scenario: it waits for
 what Flust logs.
 
+## Touchscreens
+
+sway's headless output has no touchscreen, and neither sway nor waytape has
+a way to send touches. So the `touch` scenarios run the app with
+`tools/touch.py run`, which stands between the app and sway on a Wayland
+socket of its own. It passes everything on, but tells the app that the seat
+has a touchscreen, and sends it the events of one:
+
+```sh
+tests/e2e/tools/touch.py tap 100 200              # in an `exec` step
+tests/e2e/tools/touch.py down 0 10 10 1 90 90     # two fingers in one frame
+tests/e2e/tools/touch.py --window 2 swipe 100 200 0 -150
+```
+
+The app cannot tell the difference, but sway does not know about these
+touches: it does not focus or raise a window that is touched, and the
+serials are not its own. How a compositor routes touches, and what it does
+with them itself, is not covered.
+
+Flutter's GTK embedder is not put through these: `touch.py` looks for the
+windows of the app the way Flust makes them, and the scenarios count on how
+Flust numbers fingers.
+
 ## Game controllers
 
 The `gamepad` scenarios plug in an Xbox 360 controller that does not exist:
@@ -326,6 +357,8 @@ For the probe app:
 | `semantics` | What a screen reader sees of the app, and that what it asks for reaches the app |
 | `shapes` | Paths, clips and antialiasing: what the renderer draws |
 | `plugin` | A plugin of the app's own calls Dart from a thread |
+| `touch` | A touchscreen: a tap, a swipe that scrolls a list, a pinch with both fingers in one packet, a finger that leaves the window, touches the compositor cancels, and the touchscreen unplugged and back |
+| `touch-no-frames` | A compositor that never sends `wl_touch.frame`: each event arrives when it happens |
 | `gamepad` | A controller plugged in while the app runs: its D-pad and stick move the focus, its buttons are keys, a held direction repeats, and what is held is released when the window loses the focus or the controller is unplugged |
 | `gamepad-off` | An app that has Flust leave controllers alone gets no keys from one |
 | `gamepad-ignored` | A controller that `SDL_GAMECONTROLLER_IGNORE_DEVICES` lists gives the app no keys |
@@ -338,6 +371,7 @@ For the windowing app, with the framebuffer target only:
 | `windowing-state` | A window's title, size, size limits and fullscreen state, changed from Dart and read back |
 | `windowing-dialog` | A modal dialog keeps taps and keys from its parent until it is closed, and goes with its parent; a dialog without a parent keeps nothing from input |
 | `windowing-popup` | Popups at their anchor and at the size of their content, nested, dismissed by a click outside, flipped and slid at the output's corner; a tooltip that takes no input and follows its moved anchor |
+| `windowing-touch` | Touches with several windows: a popup opened by a long press and dismissed by a touch outside, a modal dialog keeps touches from its parent, and a window destroyed with a finger on it |
 
 For the template app (`flust-app-template`, built with `cargo build`
 there), with `window_fill.py` only: `idle`, `resize-drag`, `resize-steps`.
