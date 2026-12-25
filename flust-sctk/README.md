@@ -108,7 +108,7 @@ Popups and tooltips (`PopupWindowController`, `TooltipWindowController`) are `xd
 - **Size:** they are sized to their content. The engine lays the view out within its constraints, and when a frame comes at a size the popup doesn't have, Flust gives the popup that size first, then shows the next frame of it.
 
 A popup takes input:
-- **Grab:** when it's opened by the user's input (a press or a key), it takes an explicit grab, and with it the keyboard focus.
+- **Grab:** when it's opened by the user's input (a press, a touch or a key), it takes an explicit grab, and with it the keyboard focus.
 - **Dismissed:** a click outside of it dismisses and destroys it. That's either the compositor (`popup_done`) or Flust itself, for a click into another of the app's windows, which the grab still lets through. That click goes no further.
 - **One menu at a time:** opening a popup dismisses the open popups that aren't its parent's.
 
@@ -123,13 +123,34 @@ The work is tracked in https://forge.lab.vially.dev/vially/flust/issues/7.
 - **No satellite windows**: they throw `UnimplementedError`, as on Flutter's own Linux embedder.
 - **Regular windows and dialogs are not sized to their content** (`shrinkWrap`): they get the app's default size, as with Flutter's own Linux embedder. Popups and tooltips are.
 - **A popup is not resized to fit.** A compositor that shrinks a popup to fit on the output (the positioner's resize adjustment) gets the size of its content anyway.
-- **A popup wants the user's input to open.** Its grab takes the serial of the user's last press or key, and a compositor may refuse a grab with a serial that is not recent: the popup is dismissed right away then.
+- **A popup wants the user's input to open.** Its grab takes the serial of the user's last press, touch or key, and a compositor may refuse a grab with a serial that is not recent: the popup is dismissed right away then.
 - **Compositors may dismiss tooltips.** sway dismisses every popup of a window that loses the focus, tooltips too, and Flust destroys them then.
 - **Activating a window does nothing.** Wayland only lets a window be activated with a token from the window that has the focus (`xdg_activation_v1`), which Flust does not ask for yet.
 - **Minimizing can not be undone, and is not reported.** Wayland has no way for an app to bring a minimized window back, and compositors do not say whether a window is minimized.
 - **The compositor decides about sizes.** A size asked for with `setSize` does not change a maximized, fullscreen or tiled window, and the size limits are hints.
 - **Windows created from Dart can not be drawn into straight**: they need the default `FlutterOpenGLTargetType::Framebuffer`.
 - **Ahead-of-time builds need the feature passed by hand.** `flutter run` and `flutter build bundle` compile the app with the windowing feature (as the `FLUTTER_ENABLED_FEATURE_FLAGS` Dart define), but `flutter assemble`, which builds an AOT `libapp.so`, only compiles with the defines it is given: add `-dDartDefines=$(printf FLUTTER_ENABLED_FEATURE_FLAGS=windowing | base64)`. Without it, the app throws an `UnsupportedError` when it creates a window. Flutter publishes no AOT engine library of a master commit for embedders either.
+
+## Touchscreens
+
+Touches (`wl_touch`) reach the app as pointer events of the kind `PointerDeviceKind.touch`, one device per finger, so Flutter's gestures work as on a phone: a swipe scrolls a list, and two fingers pinch.
+
+- **Window:** a finger stays with the window it went down on, also when it moves out of it.
+- **Popups and dialogs:** a touch does what a click does. Outside of the open popups it dismisses them and goes no further, and a window with a modal dialog open takes no new touches.
+- **Cancel:** touches are cancelled, not lifted, when the compositor takes them over (for a gesture of its own), when their window is destroyed, and when the touchscreen goes away. No tap comes of them.
+- **Frames:** what a compositor puts in one `wl_touch.frame` reaches the app together. gamescope does not send that event before 3.17.1, so nothing waits for it: see `src/application/touch.rs`.
+
+gamescope turns touches into clicks by default. The app only gets touches with `--default-touch-mode 4`.
+
+### Limitations
+
+- **No shape or orientation** of a touch: Flutter's embedder API has nothing for them.
+- **No styluses, tablets or touchpad gestures.** Those are other Wayland protocols.
+- **Only tried with a simulated touchscreen** so far.
+
+### Testing
+
+The `touch`, `touch-no-frames` and `windowing-touch` scenarios put a touchscreen between the app and the compositor. See [`tests/e2e/README.md`](../tests/e2e/README.md).
 
 ## Game controllers
 
