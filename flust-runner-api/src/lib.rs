@@ -36,6 +36,7 @@ pub struct BackendConfigSctk {
     ///
     /// An application that reads them itself turns it off, or each press
     /// may reach the app twice.
+    #[cfg(feature = "gamepad")]
     pub gamepad_input: bool,
 }
 
@@ -47,6 +48,7 @@ impl BackendConfigSctk {
     }
 
     /// See [`Self::gamepad_input`].
+    #[cfg(feature = "gamepad")]
     pub fn with_gamepad_input(mut self, gamepad_input: bool) -> Self {
         self.gamepad_input = gamepad_input;
         self
@@ -64,6 +66,7 @@ impl From<FlutterOpenGLTargetType> for BackendConfigSctk {
         Self {
             opengl_target_type,
             startup_window: true,
+            #[cfg(feature = "gamepad")]
             gamepad_input: true,
         }
     }

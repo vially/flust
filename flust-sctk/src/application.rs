@@ -50,7 +50,7 @@ use smithay_client_toolkit::{
         calloop::{
             self,
             timer::{TimeoutAction, Timer},
-            EventLoop, LoopHandle, RegistrationToken,
+            EventLoop, LoopHandle,
         },
         calloop_wayland_source::WaylandSource,
     },
@@ -84,10 +84,6 @@ use crate::{
     egl::new_wayland_render_context,
     fractional::FractionalScaleGlobals,
     frame_clock::FrameClock,
-    gamepad::{
-        read_gamepads, GamepadEvent, GamepadKey, GamepadKeyEvent, GamepadState, REPEAT_DELAY,
-        REPEAT_INTERVAL,
-    },
     handler::{
         SctkAccessibilityHandler, SctkAsyncResult, SctkExitHandler, SctkKeyboardHandler,
         SctkMouseCursorHandler, SctkOpenGLCompositorHandlerFramebuffer, SctkOpenGLHandler,
@@ -105,6 +101,9 @@ use crate::{
     windowing::{register_application, WindowingPlugin},
     windows::SctkWindows,
 };
+
+#[cfg(feature = "gamepad")]
+mod gamepad;
 
 pub struct SctkApplication {
     event_loop: EventLoop<'static, SctkApplicationState>,
@@ -141,11 +140,8 @@ pub struct SctkApplicationState {
     /// The keys pressed while the window with the keyboard focus took no
     /// input: their release is not sent either.
     blocked_keys: HashSet<u32>,
-    gamepad_state: GamepadState,
-    /// The window that gamepad input goes to.
-    gamepad_target: Option<FlutterViewId>,
-    /// The direction that repeats, the last one pressed, and its timer.
-    gamepad_repeat: Option<(GamepadKey, RegistrationToken)>,
+    #[cfg(feature = "gamepad")]
+    gamepad: gamepad::GamepadInput,
 }
 
 impl SctkApplication {
@@ -314,22 +310,9 @@ impl SctkApplication {
             MouseCursorPlugin::new(mouse_cursor_handler.clone()),
         );
 
+        #[cfg(feature = "gamepad")]
         if config.gamepad_input {
-            match read_gamepads() {
-                Ok(gamepad_events) => {
-                    event_loop
-                        .handle()
-                        .insert_source(gamepad_events, |event, _, state| match event {
-                            calloop::channel::Event::Msg(event) => state.gamepad_event(event),
-                            calloop::channel::Event::Closed => {
-                                let events = state.gamepad_state.reset();
-                                state.send_gamepad_key_events(events);
-                            }
-                        })
-                        .map_err(|err| err.error)?;
-                }
-                Err(err) => error!("Failed to start reading gamepads: {err}"),
-            }
+            gamepad::insert_gamepad_source(&event_loop.handle())?;
         }
 
         let windows = Rc::new(SctkWindows::new(
@@ -365,9 +348,8 @@ impl SctkApplication {
             modifiers: Modifiers::default(),
             keyboard_focus: None,
             blocked_keys: HashSet::new(),
-            gamepad_state: GamepadState::default(),
-            gamepad_target: None,
-            gamepad_repeat: None,
+            #[cfg(feature = "gamepad")]
+            gamepad: Default::default(),
         };
 
         Ok(Self { event_loop, state })
@@ -515,6 +497,7 @@ impl SctkApplicationState {
         let may_request = baton.is_some() || !self.frame_clock.is_vsync_requested();
         let window_deadline = self.poll_windows(may_request);
         // Whatever took the focus away: not all of it is an event.
+        #[cfg(feature = "gamepad")]
         self.update_gamepad_target();
 
         if let Some(baton) = baton {
@@ -673,91 +656,6 @@ impl SctkApplicationState {
         self.with_plugin(|keyevent: &KeyEventPlugin| {
             keyevent.key_action(event.into());
         });
-    }
-
-    /// The window that gamepad input goes to: the one with the keyboard
-    /// focus. Compositors may only have a keyboard focus while there is a
-    /// keyboard, and there may be none where a gamepad is used: it is the
-    /// activated window then.
-    fn find_gamepad_target(&self) -> Option<FlutterViewId> {
-        if !self.is_engine_running() {
-            return None;
-        }
-        let is_target = |window: &SctkFlutterWindow| match self.keyboards.is_empty() {
-            true => self.active_state.get(&window.view_id()) == Some(&true),
-            false => self.keyboard_focus == Some(window.wl_surface_id()),
-        };
-        self.windows
-            .find(|window| window.view_state() == SctkViewState::Added && is_target(window))
-            .map(|window| window.view_id())
-    }
-
-    /// Releases the gamepad's keys if the window that they were pressed in
-    /// does not have the focus any longer.
-    fn update_gamepad_target(&mut self) {
-        let target = self.find_gamepad_target();
-        if self.gamepad_target != target {
-            trace!("gamepad input goes to view {target:?}");
-            self.gamepad_target = target;
-            let events = self.gamepad_state.release_all();
-            self.send_gamepad_key_events(events);
-        }
-    }
-
-    fn gamepad_event(&mut self, event: GamepadEvent) {
-        trace!("gamepad: {event:?}");
-        self.update_gamepad_target();
-        // A window with a modal dialog open takes no input, as for keys.
-        let takes_input = self
-            .gamepad_target
-            .is_some_and(|view_id| !self.windows.is_blocked(view_id));
-        let events = self.gamepad_state.handle(event, takes_input);
-        self.send_gamepad_key_events(events);
-    }
-
-    fn send_gamepad_key_events(&mut self, events: Vec<GamepadKeyEvent>) {
-        for event in events {
-            match event.kind {
-                FlutterKeyEventType::Down if event.key.is_direction() => {
-                    self.stop_gamepad_repeat();
-                    self.start_gamepad_repeat(event.key);
-                }
-                FlutterKeyEventType::Up
-                    if self.gamepad_repeat.as_ref().map(|(key, _)| *key) == Some(event.key) =>
-                {
-                    self.stop_gamepad_repeat();
-                }
-                _ => {}
-            }
-            self.send_key_event(GamepadKeyEvent {
-                modifiers: self.modifiers,
-                ..event
-            });
-        }
-    }
-
-    fn start_gamepad_repeat(&mut self, key: GamepadKey) {
-        let timer = Timer::from_duration(REPEAT_DELAY);
-        let token = self
-            .loop_handle
-            .insert_source(timer, move |_event, _metadata, state| {
-                let blocked = state
-                    .gamepad_target
-                    .is_some_and(|view_id| state.windows.is_blocked(view_id));
-                let event = state.gamepad_state.repeat(key).filter(|_| !blocked);
-                state.send_gamepad_key_events(event.into_iter().collect());
-                TimeoutAction::ToDuration(REPEAT_INTERVAL)
-            });
-        match token {
-            Ok(token) => self.gamepad_repeat = Some((key, token)),
-            Err(err) => error!("Failed to repeat {key:?}: {err}"),
-        }
-    }
-
-    fn stop_gamepad_repeat(&mut self) {
-        if let Some((_, token)) = self.gamepad_repeat.take() {
-            self.loop_handle.remove(token);
-        }
     }
 
     fn press_key_or_repeat(&mut self, event: SctkKeyEvent) {
@@ -1017,6 +915,7 @@ impl KeyboardHandler for SctkApplicationState {
     ) {
         // Key events name no view: they go to the view that has focus.
         self.keyboard_focus = Some(surface.id());
+        #[cfg(feature = "gamepad")]
         self.update_gamepad_target();
         self.send_view_focus_event(surface, FlutterViewFocusState::Focused);
 
@@ -1045,6 +944,7 @@ impl KeyboardHandler for SctkApplicationState {
         // in that one, as the keyboard's state is synchronized then.
         self.blocked_keys.clear();
         // Before the view loses the focus: what has it handles the release.
+        #[cfg(feature = "gamepad")]
         self.update_gamepad_target();
         self.send_view_focus_event(surface, FlutterViewFocusState::Unfocused);
     }

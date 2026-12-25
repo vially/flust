@@ -9,6 +9,9 @@ license = "MIT"
 
 [features]
 default = ["flust-sctk"]
+# Reads game controllers, and sends their buttons to the app as key events.
+# Needs libudev, to build and to run.
+gamepad = ["flust-sctk/gamepad", "flust-runner-api/gamepad"]
 # For Flust's own end-to-end tests: see `flust-sctk/src/testing.rs`.
 testing = ["flust-sctk/testing"]
 

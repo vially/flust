@@ -4,6 +4,9 @@ version = "0.1.0"
 edition = "2021"
 
 [features]
+# Reads game controllers, and sends their buttons to the app as key events.
+# Needs libudev, to build and to run.
+gamepad = ["dep:gilrs", "flust-runner-api/gamepad"]
 # Lets the end-to-end tests open and close windows from Dart: see
 # `src/testing.rs`.
 testing = []
@@ -20,7 +23,7 @@ flust-glutin = { path = "../flust-glutin" }
 flust-plugins = { path = "../flust-plugins" }
 flust-runner-api = { path = "../flust-runner-api" }
 futures-lite = "2.3.0"
-gilrs = "0.11.2"
+gilrs = { version = "0.11.2", optional = true }
 glutin = "0.32.0"
 tracing = "0.1"
 parking_lot = "0.12.1"

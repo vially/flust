@@ -3,6 +3,10 @@ name = "flust-runner-api"
 version = "0.1.0"
 edition = "2021"
 
+[features]
+# Adds the option for game controllers: see the feature of `flust-sctk`.
+gamepad = []
+
 [dependencies]
 dpi = "0.1.0"
 flust-engine = { path = "../flust-engine" }

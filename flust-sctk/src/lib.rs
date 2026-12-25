@@ -2,6 +2,7 @@ pub mod application;
 mod egl;
 mod fractional;
 mod frame_clock;
+#[cfg(feature = "gamepad")]
 mod gamepad;
 mod handler;
 mod key_mapping_gen;
