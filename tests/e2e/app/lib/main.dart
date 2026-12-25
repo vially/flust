@@ -242,9 +242,10 @@ class _GamepadProbeState extends State<GamepadProbe> {
 }
 
 /// A heading, a button that counts how often it was activated, the count as
-/// a live region, a checkbox and a text field. Activating the button also
-/// announces the count. What happens to them is printed, so a test
-/// can tell that an action arrived.
+/// a live region, a checkbox, a text field, a group with text and a heading in
+/// it, and text that can be tapped. Activating the button also announces the
+/// count. What happens to them is printed, so a test can tell that an action
+/// arrived.
 class SemanticsProbe extends StatefulWidget {
   const SemanticsProbe({super.key});
 
@@ -359,6 +360,27 @@ class _SemanticsProbeState extends State<SemanticsProbe>
                   cursorColor: oneColor,
                   backgroundCursorColor: barColor,
                 ),
+              ),
+              // Only the heading has a node of its own: the text is the
+              // label of the group.
+              Semantics(
+                container: true,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    const Text('Two unread messages', style: style),
+                    Semantics(
+                      container: true,
+                      header: true,
+                      child: const Text('Today', style: style),
+                    ),
+                  ],
+                ),
+              ),
+              // Nothing says that this is a button.
+              GestureDetector(
+                onTap: () => print('probe: semantics text tapped'),
+                child: const Text('Show more', style: style),
               ),
             ],
           ),

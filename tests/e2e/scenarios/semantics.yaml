@@ -41,6 +41,9 @@ steps:
       "button:Increment:enabled"
       "label:Count: 0"
       "check box:[ ] Notify:checkable"
+      "panel:Two unread messages"
+      "heading:Today"
+      "label:Show more"
 
   - mark: button
   - exec: python3 ../tools/atspi_tree.py flust-e2e-probe --click Increment
@@ -55,6 +58,11 @@ steps:
   - exec: >-
       python3 ../tools/atspi_tree.py flust-e2e-probe --expect
       "check box:[x] Notify:checkable,checked"
+
+  # It is not a button, but can be activated all the same.
+  - mark: text that can be tapped
+  - exec: python3 ../tools/atspi_tree.py flust-e2e-probe --click "Show more"
+  - wait: { for: log, match: "probe: semantics text tapped" }
 
   # The text field has the keyboard focus from the start.
   - mark: text field

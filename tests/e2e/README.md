@@ -138,11 +138,12 @@ resize asked for.
 The constants there mirror the ones in `main.dart`.
 
 With `PROBE_SEMANTICS=1` it shows a heading, a button, a count, a
-checkbox and a text field instead, for the `semantics` scenario. It prints
+checkbox, a text field, a group with text and a heading in it, and text that
+can be tapped instead, for the `semantics` scenario. It prints
 `probe: semantics count N` when the button is activated, `probe: semantics
-checked true|false` when the checkbox is, and `probe: semantics text
-"TEXT" selection BASE,EXTENT` when the text of the text field or its
-selection changes, and `probe: semantics accessible navigation
+checked true|false` when the checkbox is, `probe: semantics text tapped` when
+the text is, `probe: semantics text "TEXT" selection BASE,EXTENT` when the
+text of the text field or its selection changes, and `probe: semantics accessible navigation
 true|false` when the framework is told that an assistive technology is in
 use or no longer is. Activating the button also announces `Counted to N`
 to assistive technologies.
