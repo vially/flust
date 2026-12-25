@@ -130,3 +130,73 @@ The work is tracked in https://forge.lab.vially.dev/vially/flust/issues/7.
 - **The compositor decides about sizes.** A size asked for with `setSize` does not change a maximized, fullscreen or tiled window, and the size limits are hints.
 - **Windows created from Dart can not be drawn into straight**: they need the default `FlutterOpenGLTargetType::Framebuffer`.
 - **Ahead-of-time builds need the feature passed by hand.** `flutter run` and `flutter build bundle` compile the app with the windowing feature (as the `FLUTTER_ENABLED_FEATURE_FLAGS` Dart define), but `flutter assemble`, which builds an AOT `libapp.so`, only compiles with the defines it is given: add `-dDartDefines=$(printf FLUTTER_ENABLED_FEATURE_FLAGS=windowing | base64)`. Without it, the app throws an `UnsupportedError` when it creates a window. Flutter publishes no AOT engine library of a master commit for embedders either.
+
+## Game controllers
+
+Wayland has no protocol for game controllers, so Flust reads them itself, with [gilrs](https://gitlab.com/gilrs-project/gilrs), and sends their buttons to the app as key events. Controllers can be plugged in and out while the app runs. The app needs no code for that to be of use: Flutter's default shortcuts move the focus with the arrow keys and activate what has it with `gameButtonA`.
+
+This is behind the `gamepad` feature, which is off by default, because it needs libudev to build (`libudev-dev` on Debian and Ubuntu) and to run:
+
+```toml
+[dependencies]
+flust = { path = "<flust checkout>/flust", features = ["gamepad"] }
+```
+
+| Control | `LogicalKeyboardKey` | `PhysicalKeyboardKey` |
+| --- | --- | --- |
+| Bottom, right, left and top button | `gameButtonA`, `gameButtonB`, `gameButtonX`, `gameButtonY` | same |
+| Shoulder buttons | `gameButtonLeft1`, `gameButtonRight1` | same |
+| Triggers, pressed halfway | `gameButtonLeft2`, `gameButtonRight2` | same |
+| Stick clicks | `gameButtonThumbLeft`, `gameButtonThumbRight` | same |
+| Select, start, guide | `gameButtonSelect`, `gameButtonStart`, `gameButtonMode` | same |
+| D-pad and left stick | `arrowUp`, `arrowDown`, `arrowRight`, `arrowLeft` | the D-pad of USB HID: `0x00010090` to `0x00010093`, in this order |
+
+Buttons are named by their position, as on an Xbox controller: `gameButtonA` is the bottom one, whatever is printed on it.
+
+- **Focus:** the window with the keyboard focus gets the keys. If the compositor has no keyboard at all, the activated window does. A window with a modal dialog open gets none.
+- **Release:** every key that goes down goes up again. If the window loses the focus while a button is held, the app gets a `synthesized` release right then, and the button does nothing until it is pressed again.
+- **Repeat:** a held direction repeats after 400 ms, then every 100 ms, as `KeyRepeatEvent`s. Other buttons don't repeat.
+- **Several controllers** act as one.
+
+Nothing goes back by default: Flutter has no shortcut for `gameButtonB`. To have it close the dialog or page on top:
+
+```dart
+final navigatorKey = GlobalKey<NavigatorState>();
+
+MaterialApp(
+  navigatorKey: navigatorKey,
+  builder: (context, child) => CallbackShortcuts(
+    bindings: {
+      const SingleActivator(LogicalKeyboardKey.gameButtonB): () =>
+          navigatorKey.currentState?.maybePop(),
+    },
+    child: child!,
+  ),
+  // ...
+);
+```
+
+### Another input library
+
+An app can read controllers with a library of its own instead, or next to Flust, for example one that comes with a game platform's SDK. Such a library goes in a [plugin](../flust-engine/src/plugins.rs) that the app adds with `Application::add_plugin`; Flust has none itself.
+
+- **Don't have both read the same presses**, or each arrives twice. Leave the `gamepad` feature off if the app never wants Flust's reading. To decide when the app starts, for example to use Flust's only where the library is not available, turn the feature on and set:
+
+  ```rust
+  let app = Application::builder()
+      .with_gamepad_input(false)
+      .build()?;
+  ```
+
+- **Call Dart from a thread.** `MethodChannel::sender` returns a `MethodChannelSender`, which can be moved to the thread that polls the library or gets its callbacks. The end-to-end tests have [a small plugin](../tests/e2e/app/src/plugin.rs) that does this.
+
+### Limitations
+
+- **`KeyEvent.deviceType` is always `keyboard`.** Flust tells the engine whether a key is from a `gamepad`, `directionalPad` or `joystick`, but Flutter drops it before it gets to the app (https://github.com/flutter/flutter/issues/168886, with a fix in https://github.com/flutter/flutter/pull/198446). Until then, tell the directions of a controller from the arrow keys of a keyboard by their physical key.
+- **Buttons only.** The positions of the sticks and triggers, the right stick, rumble, and which controllers there are, are not available to the app.
+- **The arrow keys move the cursor in a text field**, so the D-pad does not leave one, as with a keyboard.
+- **A popup window may be dismissed right away** when a controller's button opens it: a compositor wants recent input for its grab (see above), and does not know about controllers.
+
+### Testing
+
+The `gamepad` scenarios use a virtual controller, which the whole machine sees: `tests/e2e/run.py --gamepad gamepad gamepad-off`. The unit tests only run with the feature: `cargo test -p flust-sctk --features gamepad`. See [`tests/e2e/README.md`](../tests/e2e/README.md).

@@ -57,6 +57,9 @@ anything that matters yet.
   [`flust_windowing`](packages/flust_windowing) package.
 - ♿ **Accessibility.** Screen readers such as Orca read and drive the app,
   from Flutter's semantics, over AT-SPI with [AccessKit].
+- 🎮 **Game controllers.** Their buttons arrive as Flutter's own key events,
+  so the D-pad moves the focus without any code in the app. Behind the
+  [`gamepad` feature](flust-sctk/README.md#game-controllers).
 - ⌨️ **The desktop basics.** Text input, keyboard, mouse cursors,
   localization, platform settings and the app lifecycle.
 
@@ -133,7 +136,7 @@ explains where the runner goes in a Flutter project.
 | --- | --- |
 | [`examples/`](examples) | Example apps, and how to build and run them |
 | [`packages/flust_flutter_tools`](packages/flust_flutter_tools/README.md) | `flutter run -d flust`, `flutter build flust`, and setting up the Flutter fork |
-| [`flust-sctk`](flust-sctk/README.md) | The Wayland backend: rendering, Impeller and Skia, limitations |
+| [`flust-sctk`](flust-sctk/README.md) | The Wayland backend: rendering, Impeller and Skia, windows, game controllers, limitations |
 | [`flust-accessibility`](flust-accessibility/README.md) | Screen reader support and what works |
 | [`tests/e2e`](tests/e2e/README.md) | The end-to-end tests |
 | [`CONTRIBUTING.md`](CONTRIBUTING.md) | How the workspace is laid out |
