@@ -18,6 +18,7 @@ use smithay_client_toolkit::seat::keyboard::Modifiers;
 
 use crate::keyboard::GtkKeyActionModifiers;
 
+mod ignored;
 mod reader;
 mod stick;
 

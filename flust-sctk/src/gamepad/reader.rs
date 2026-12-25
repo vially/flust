@@ -4,11 +4,12 @@
 use std::{collections::HashMap, io, thread, time::Duration};
 
 use flust_engine::ffi::FlutterKeyEventDeviceType;
-use gilrs::{ev::Code, Axis, Button, EventType, Gilrs, GilrsBuilder};
+use gilrs::{ev::Code, Axis, Button, EventType, Gamepad, GilrsBuilder};
 use smithay_client_toolkit::reexports::calloop::channel::{channel, Channel, Sender};
 use tracing::{info, warn};
 
 use super::{
+    ignored::IgnoredGamepads,
     stick::{Stick, StickAxis},
     GamepadEvent, GamepadKey, GamepadSource,
 };
@@ -26,13 +27,14 @@ const LEFT_STICK: u32 = u32::MAX;
 /// will be. The channel closes if that stops working.
 pub(crate) fn read_gamepads() -> io::Result<Channel<GamepadEvent>> {
     let (sender, receiver) = channel();
+    let ignored = IgnoredGamepads::from_env();
     thread::Builder::new()
         .name("flust-gamepad".to_owned())
-        .spawn(move || run(sender))?;
+        .spawn(move || run(sender, ignored))?;
     Ok(receiver)
 }
 
-fn run(sender: Sender<GamepadEvent>) {
+fn run(sender: Sender<GamepadEvent>, ignored: IgnoredGamepads) {
     let gilrs = GilrsBuilder::new()
         .set_axis_to_btn(TRIGGER_PRESSED, TRIGGER_RELEASED)
         .with_force_feedback(false)
@@ -45,8 +47,8 @@ fn run(sender: Sender<GamepadEvent>) {
         }
     };
 
-    for (id, _) in gilrs.gamepads() {
-        log_connected(&gilrs, id);
+    for (_, gamepad) in gilrs.gamepads() {
+        log_connected(gamepad, &ignored);
     }
 
     let mut left_sticks = HashMap::new();
@@ -57,8 +59,12 @@ fn run(sender: Sender<GamepadEvent>) {
             thread::sleep(Duration::from_millis(10));
             continue;
         };
+        let gamepad = gilrs.gamepad(event.id);
         if event.event == EventType::Connected {
-            log_connected(&gilrs, event.id);
+            log_connected(gamepad, &ignored);
+        }
+        if is_ignored(gamepad, &ignored) {
+            continue;
         }
         if let Some(event) = gamepad_event(event.id.into(), event.event, &mut left_sticks) {
             if sender.send(event).is_err() {
@@ -69,10 +75,21 @@ fn run(sender: Sender<GamepadEvent>) {
     }
 }
 
-fn log_connected(gilrs: &Gilrs, id: gilrs::GamepadId) {
-    let gamepad = gilrs.gamepad(id);
+fn is_ignored(gamepad: Gamepad, ignored: &IgnoredGamepads) -> bool {
+    ignored.contains(
+        gamepad.vendor_id().unwrap_or_default(),
+        gamepad.product_id().unwrap_or_default(),
+    )
+}
+
+fn log_connected(gamepad: Gamepad, ignored: &IgnoredGamepads) {
+    let state = match is_ignored(gamepad, ignored) {
+        true => "ignored",
+        false => "connected",
+    };
     info!(
-        "gamepad {id} connected: {} ({:04x}:{:04x}, {:?})",
+        "gamepad {} {state}: {} ({:04x}:{:04x}, {:?})",
+        gamepad.id(),
         gamepad.os_name(),
         gamepad.vendor_id().unwrap_or_default(),
         gamepad.product_id().unwrap_or_default(),
