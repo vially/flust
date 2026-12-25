@@ -178,6 +178,10 @@ With `PROBE_WINDOWS=startup` it is the usual probe, which also tries to
 open a window, and prints `probe: window refused: CODE: MESSAGE` when it
 is refused, for the `windows-startup` scenario.
 
+With `PROBE_PLUGIN=1` its runner adds a plugin of its own
+(`app/src/plugin.rs`), which calls Dart from a thread three times. It
+prints `probe: plugin tick N` for each, for the `plugin` scenario.
+
 ## The windowing app
 
 `windowing-app/lib/main.dart` uses Flutter's windowing API the way
@@ -297,6 +301,7 @@ For the probe app:
 | `windows-semantics` | Each of two windows is an accessible window of its own |
 | `semantics` | What a screen reader sees of the app, and that what it asks for reaches the app |
 | `shapes` | Paths, clips and antialiasing: what the renderer draws |
+| `plugin` | A plugin of the app's own calls Dart from a thread |
 
 For the windowing app, with the framebuffer target only:
 

@@ -10,4 +10,6 @@ publish = false
 
 [dependencies]
 flust = { path = "../../../flust", features = ["testing"] }
+# What a plugin is written against.
+flust-engine = { path = "../../../flust-engine" }
 tracing-subscriber = "0.3"

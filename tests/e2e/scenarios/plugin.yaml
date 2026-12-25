@@ -1,0 +1,29 @@
+# A plugin of the app's own, that calls Dart from a thread of its own
+# (`MethodChannel::sender`).
+# The app is the probe app, built by ../build-app.sh, run from its build
+# directory, where the Flutter bundle (data/) and the engine library (lib/)
+# sit next to it.
+app:
+  command: ./flust-e2e-probe
+  cwd: ../app/build/flust/debug/bundle
+  env:
+    RUST_LOG: info
+    LD_LIBRARY_PATH: lib
+    PROBE_PLUGIN: "1"
+
+session:
+  output:
+    size: 1280x800
+  window:
+    size: 624x464
+    position: [108, 108]
+
+steps:
+  - wait: stable
+  - wait: { for: log, match: "probe: plugin tick 3" }
+  - assert_log: "probe: plugin tick 1"
+  - assert_log: "probe: plugin tick 2"
+  - assert_running
+
+analyze:
+  - run: python3 ../analyzers/app_log.py

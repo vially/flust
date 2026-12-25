@@ -30,6 +30,8 @@
 //   app without a window then.
 // - `PROBE_WINDOWS=startup`: the usual probe, in the startup window, which
 //   also tries to open a window, and prints how that was refused.
+// - `PROBE_PLUGIN=1`: have the runner's own plugin call this app from a
+//   thread, and print the calls.
 import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
@@ -45,6 +47,9 @@ void main() {
     runWidget(const WindowsProbe());
     return;
   }
+  if (Platform.environment['PROBE_PLUGIN'] == '1') {
+    _listenToPlugin();
+  }
   if (Platform.environment['PROBE_SEMANTICS'] == '1') {
     runApp(const SemanticsProbe());
   } else if (Platform.environment['PROBE_SHAPES'] == '1') {
@@ -52,6 +57,17 @@ void main() {
   } else {
     runApp(const Probe());
   }
+}
+
+/// Prints what the runner's plugin (`src/plugin.rs`) calls, once it is told to
+/// start.
+void _listenToPlugin() {
+  WidgetsFlutterBinding.ensureInitialized();
+  const MethodChannel channel = MethodChannel('flust-e2e/plugin');
+  channel.setMethodCallHandler((MethodCall call) async {
+    print('probe: plugin ${call.method} ${call.arguments}');
+  });
+  channel.invokeMethod<void>('start');
 }
 
 /// A heading, a button that counts how often it was activated, the count as

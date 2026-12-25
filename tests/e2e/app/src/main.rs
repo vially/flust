@@ -4,6 +4,8 @@ use flust::{
     application::Application, Backend, BackendConfigSctk, FlutterOpenGLTargetType, Renderer,
 };
 
+mod plugin;
+
 fn main() -> Result<ExitCode, Box<dyn std::error::Error>> {
     tracing_subscriber::fmt::init();
 
@@ -22,7 +24,7 @@ fn main() -> Result<ExitCode, Box<dyn std::error::Error>> {
     // `PROBE_FULLSCREEN=1`: the startup window asks to be fullscreen.
     let fullscreen = std::env::var("PROBE_FULLSCREEN").as_deref() == Ok("1");
 
-    let app = Application::builder()
+    let mut app = Application::builder()
         .with_backend(Backend::Sctk(config))
         .with_fullscreen(fullscreen)
         .with_title("Flust E2E Probe")
@@ -30,6 +32,11 @@ fn main() -> Result<ExitCode, Box<dyn std::error::Error>> {
         .with_renderer(renderer)
         .with_args(engine_args())
         .build()?;
+
+    // `PROBE_PLUGIN=1`: with a plugin that is not one of Flust's.
+    if std::env::var("PROBE_PLUGIN").as_deref() == Ok("1") {
+        app.add_plugin(plugin::ProbePlugin);
+    }
 
     Ok(app.run()?)
 }
