@@ -206,7 +206,7 @@ impl MethodCallHandler for Handler {
 
                 match self.handler.lock().activate_system_cursor(kind) {
                     Ok(_) => call.success_empty(),
-                    Err(_) => call.error("unknown-data", "Unknown data type", Value::Null),
+                    Err(err) => call.error("cursor-failed", err.to_string(), Value::Null),
                 };
             }
             _ => call.not_implemented(),
