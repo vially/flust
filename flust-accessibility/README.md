@@ -57,6 +57,9 @@ That setting is kept: it stays on, for every application, until it is set to `fa
 ## Limitations
 
 - **Roles are approximate.** The engine does not pass on the role a widget gives itself (`SemanticsRole`: tab, menu, dialog, table and so on), only a set of flags. A widget that none of the flags describes is a group or a piece of text to a screen reader.
+- **What can be tapped is not a button by itself.** Text with an `onTap` around it, such as a row of a list, is a piece of text that can be activated, as it is with Flutter's own Linux embedder. A screen reader does not say that it is a button. Mark it as one if it is: `Semantics(button: true)`.
+- **Some nodes are left out.** A node that none of the flags describes and that has neither a label nor a value is not on the accessibility bus unless it has the focus, only what is in it. That goes for one with only a tooltip or a hint as well: give it a label.
+- **The value of a control is only passed on as a number.** The text of a value, such as `Medium` of a slider, does not reach a screen reader. The value of plain text and of a group is read after its label.
 - **Some actions can not be asked for.** Long press, dismiss, custom semantics actions, scrolling in a direction, expanding and collapsing, and moving the caret by character or word have no way through AT-SPI as AccessKit implements it. Flust translates them where AccessKit has a counterpart, so they start to work when it passes them on.
 - **A slider moves one step at a time.** Flutter can be asked to increase or decrease a slider, not to set it to a value. Setting a value moves it one step towards it. A slider only has a number at all if its value is one, such as `50%`.
 - **Positions are relative to the window.** A Wayland client does not know where on the screen its window is. Tools that draw a highlight around the widget a screen reader is on may draw it in the wrong place.
@@ -64,7 +67,7 @@ That setting is kept: it stays on, for every application, until it is set to `fa
 - **Lines of a text field are its paragraphs.** Where a long line is wrapped on screen is not known either, so moving by line moves to the next line break.
 - **Parts of a string in another language** (`AttributedString` with a `LocaleStringAttribute`), and parts to be spelled out, are read like the rest of it.
 - **One window.** A Flust app has one view today. The accessibility code keeps its state per view, but has not been used with more than one.
-- **Not tried with a screen reader yet.** `tests/e2e/scenarios/semantics.yaml` checks a heading, a button, a checkbox, a text field, an announcement and the on and off switching through AT-SPI. The rest is covered by unit tests. Nobody has listened to any of it.
+- **Not tried with a screen reader yet.** `tests/e2e/scenarios/semantics.yaml` checks a heading, a button, a checkbox, a text field, a group, text that can be tapped, an announcement and the on and off switching through AT-SPI. The rest is covered by unit tests. Nobody has listened to any of it.
 
 ## A note on the engine
 
