@@ -30,6 +30,9 @@
 //   app without a window then.
 // - `PROBE_WINDOWS=startup`: the usual probe, in the startup window, which
 //   also tries to open a window, and prints how that was refused.
+// - `PROBE_GAMEPAD=1`: show three buttons in a row instead, and print the
+//   key events, for the tests of game controllers. With
+//   `PROBE_GAMEPAD=off`, the runner has Flust leave controllers alone.
 // - `PROBE_PLUGIN=1`: have the runner's own plugin call this app from a
 //   thread, and print the calls.
 import 'dart:async';
@@ -45,6 +48,15 @@ import 'package:flutter/widgets.dart';
 void main() {
   if (Platform.environment['PROBE_WINDOWS'] == '1') {
     runWidget(const WindowsProbe());
+    return;
+  }
+  if (Platform.environment.containsKey('PROBE_GAMEPAD')) {
+    runApp(
+      WidgetsApp(
+        color: backgroundColor,
+        builder: (BuildContext context, _) => const GamepadProbe(),
+      ),
+    );
     return;
   }
   if (Platform.environment['PROBE_PLUGIN'] == '1') {
@@ -68,6 +80,81 @@ void _listenToPlugin() {
     print('probe: plugin ${call.method} ${call.arguments}');
   });
   channel.invokeMethod<void>('start');
+}
+
+/// Three buttons in a row, the first with the focus. Prints every key event,
+/// and which button gets the focus or is activated. The physical key says
+/// which device a key event is from: Flutter has all of them come from a
+/// keyboard (https://github.com/flutter/flutter/issues/168886).
+///
+/// There is nothing here about game controllers: what they do is what
+/// Flutter's default shortcuts have their keys do.
+class GamepadProbe extends StatefulWidget {
+  const GamepadProbe({super.key});
+
+  @override
+  State<GamepadProbe> createState() => _GamepadProbeState();
+}
+
+class _GamepadProbeState extends State<GamepadProbe> {
+  int _focused = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    HardwareKeyboard.instance.addHandler(_printKey);
+  }
+
+  @override
+  void dispose() {
+    HardwareKeyboard.instance.removeHandler(_printKey);
+    super.dispose();
+  }
+
+  bool _printKey(KeyEvent event) {
+    final String kind = switch (event) {
+      KeyDownEvent() => 'down',
+      KeyRepeatEvent() => 'repeat',
+      _ => 'up',
+    };
+    final String synthesized = event.synthesized ? ', synthesized' : '';
+    final String physical = event.physicalKey.usbHidUsage.toRadixString(16);
+    print('probe: key $kind ${event.logicalKey.keyLabel} '
+        '($physical$synthesized)');
+    return false;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ColoredBox(
+      color: backgroundColor,
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        spacing: 16,
+        children: <Widget>[
+          for (int i = 1; i <= 3; i++)
+            FocusableActionDetector(
+              autofocus: i == 1,
+              onFocusChange: (bool focused) {
+                if (focused) {
+                  print('probe: focus $i');
+                  setState(() => _focused = i);
+                }
+              },
+              actions: <Type, Action<Intent>>{
+                ActivateIntent: CallbackAction<ActivateIntent>(
+                  onInvoke: (_) => print('probe: activate $i'),
+                ),
+              },
+              child: ColoredBox(
+                color: i == _focused ? oneColor : barColor,
+                child: const SizedBox.square(dimension: 100),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
 }
 
 /// A heading, a button that counts how often it was activated, the count as

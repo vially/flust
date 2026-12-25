@@ -24,8 +24,12 @@ fn main() -> Result<ExitCode, Box<dyn std::error::Error>> {
     // `PROBE_FULLSCREEN=1`: the startup window asks to be fullscreen.
     let fullscreen = std::env::var("PROBE_FULLSCREEN").as_deref() == Ok("1");
 
+    // `PROBE_GAMEPAD=off`: controllers are left to something else.
+    let gamepad_input = std::env::var("PROBE_GAMEPAD").as_deref() != Ok("off");
+
     let mut app = Application::builder()
         .with_backend(Backend::Sctk(config))
+        .with_gamepad_input(gamepad_input)
         .with_fullscreen(fullscreen)
         .with_title("Flust E2E Probe")
         .with_app_id("dev.vially.flust.e2e-probe")

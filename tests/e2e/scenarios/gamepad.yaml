@@ -1,0 +1,116 @@
+# A game controller, plugged in while the app runs. The app has nothing for
+# it: it shows three buttons, and Flutter's default shortcuts move the focus
+# between them with the arrow keys and activate them with the A button.
+#
+# The controller is a virtual one of the kernel, and the whole machine gets
+# its buttons, so `run.py` only runs this when it is asked to.
+# The app is the probe app, built by ../build-app.sh, run from its build
+# directory, where the Flutter bundle (data/) and the engine library (lib/)
+# sit next to it.
+app:
+  command: ./flust-e2e-probe
+  cwd: ../app/build/flust/debug/bundle
+  env:
+    RUST_LOG: info,flust_sctk::application=trace
+    LD_LIBRARY_PATH: lib
+    PROBE_GAMEPAD: "1"
+
+session:
+  output:
+    size: 1280x800
+  window:
+    size: 624x464
+    position: [108, 108]
+
+steps:
+  - wait: stable
+  - wait: { for: log, match: "probe: focus 1" }
+
+  - mark: plugged in
+  - exec: python3 ../tools/gamepad.py plug
+  - wait: { for: log, match: "gamepad 0 connected: Flust E2E gamepad" }
+
+  - mark: D-pad, stick and buttons
+  - exec: python3 ../tools/gamepad.py tap dpad_right
+  - wait: { for: log, match: "probe: key up Arrow Right \\(10092\\)" }
+  - wait: { for: log, match: "probe: focus 2" }
+  - exec: python3 ../tools/gamepad.py set left_x 1
+  - wait: { for: log, match: "Pressed .* key: Right, device_type: Joystick" }
+  - exec: python3 ../tools/gamepad.py set left_x 0
+  - wait: { for: log, match: "probe: focus 3" }
+  # Up is negative for the kernel, and the arrow up for Flutter.
+  - exec: python3 ../tools/gamepad.py set left_y -1
+  - wait: { for: log, match: "probe: key down Arrow Up \\(10090\\)" }
+  - exec: python3 ../tools/gamepad.py set left_y 0
+  - wait: { for: log, match: "probe: key up Arrow Up \\(10090\\)" }
+  - exec: python3 ../tools/gamepad.py tap a b x y l1 r1 select start l3 r3
+  - wait: { for: log, match: "probe: activate 3" }
+  - wait: { for: log, match: "probe: key up Game Button A \\(5ff11\\)" }
+  - wait: { for: log, match: "probe: key up Game Button B \\(5ff12\\)" }
+  - wait: { for: log, match: "probe: key up Game Button X \\(5ff1d\\)" }
+  - wait: { for: log, match: "probe: key up Game Button Y \\(5ff1e\\)" }
+  - wait: { for: log, match: "probe: key up Game Button Left 1 \\(5ff14\\)" }
+  - wait: { for: log, match: "probe: key up Game Button Right 1 \\(5ff17\\)" }
+  - wait: { for: log, match: "probe: key up Game Button Select \\(5ff19\\)" }
+  - wait: { for: log, match: "probe: key up Game Button Start \\(5ff1a\\)" }
+  - wait: { for: log, match: "probe: key up Game Button Thumb Left \\(5ff1b\\)" }
+  - wait: { for: log, match: "probe: key up Game Button Thumb Right \\(5ff1c\\)" }
+
+  - mark: analog triggers
+  - exec: python3 ../tools/gamepad.py set l2 0.3
+  - sleep: 200ms
+  - assert_log: { absent: "Game Button Left 2" }
+  - exec: python3 ../tools/gamepad.py set l2 1
+  - wait: { for: log, match: "probe: key down Game Button Left 2 \\(5ff15\\)" }
+  - exec: python3 ../tools/gamepad.py set l2 0
+  - wait: { for: log, match: "probe: key up Game Button Left 2 \\(5ff15\\)" }
+
+  # Only directions repeat.
+  - mark: held
+  - exec: python3 ../tools/gamepad.py press y
+  - sleep: 700ms
+  - exec: python3 ../tools/gamepad.py release y
+  - assert_log: { absent: "probe: key repeat" }
+  - exec: python3 ../tools/gamepad.py press dpad_down
+  - wait: { for: log, match: "probe: key repeat Arrow Down \\(10091\\)" }
+  - exec: python3 ../tools/gamepad.py release dpad_down
+  - wait: { for: log, match: "probe: key up Arrow Down \\(10091\\)" }
+
+  # The focus goes to an empty workspace while a button is held: the app
+  # gets its release then, and nothing until the focus is back.
+  - mark: focus lost
+  - exec: python3 ../tools/gamepad.py press r1
+  - sleep: 200ms
+  - exec: swaymsg workspace elsewhere
+  - wait: { for: log, match: "probe: key up Game Button Right 1 \\(5ff17, synthesized\\)" }
+  - exec: python3 ../tools/gamepad.py release r1
+  - exec: python3 ../tools/gamepad.py tap mode
+  - sleep: 200ms
+  - exec: swaymsg workspace back_and_forth
+  - sleep: 200ms
+  - assert_log: { absent: "Game Button Mode" }
+
+  # With a keyboard. Its focus decides then, where until here it may have
+  # been the activated window.
+  - mark: with a keyboard
+  - key: a
+  - wait: { for: log, match: "probe: key up A \\(7" }
+  - exec: python3 ../tools/gamepad.py press select
+  - sleep: 200ms
+  - exec: swaymsg workspace elsewhere
+  - wait: { for: log, match: "probe: key up Game Button Select \\(5ff19, synthesized\\)" }
+  - exec: swaymsg workspace back_and_forth
+  - exec: python3 ../tools/gamepad.py release select
+
+  - mark: unplugged
+  - sleep: 200ms
+  - exec: python3 ../tools/gamepad.py press l1
+  - sleep: 200ms
+  - exec: python3 ../tools/gamepad.py unplug
+  # Released first, by the kernel. `key_events.py` checks that it was.
+  - wait: { for: log, match: "gamepad 0 disconnected" }
+  - assert_running
+
+analyze:
+  - run: python3 ../analyzers/key_events.py
+  - run: python3 ../analyzers/app_log.py

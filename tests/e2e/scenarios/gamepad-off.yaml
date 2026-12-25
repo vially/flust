@@ -1,0 +1,37 @@
+# An app that has Flust leave game controllers alone, because it reads them
+# some other way (`ApplicationBuilder::with_gamepad_input(false)`): it gets
+# no keys for them.
+#
+# As with `gamepad`, `run.py` only runs this when it is asked to.
+# The app is the probe app, built by ../build-app.sh, run from its build
+# directory, where the Flutter bundle (data/) and the engine library (lib/)
+# sit next to it.
+app:
+  command: ./flust-e2e-probe
+  cwd: ../app/build/flust/debug/bundle
+  env:
+    RUST_LOG: info
+    LD_LIBRARY_PATH: lib
+    PROBE_GAMEPAD: "off"
+
+session:
+  output:
+    size: 1280x800
+  window:
+    size: 624x464
+    position: [108, 108]
+
+steps:
+  - wait: stable
+  - wait: { for: log, match: "probe: focus 1" }
+  - exec: python3 ../tools/gamepad.py plug
+  # Longer than it takes to be found where it is looked for.
+  - sleep: 1s
+  - exec: python3 ../tools/gamepad.py tap a dpad_right
+  - sleep: 300ms
+  - assert_log: { absent: "probe: key|gamepad 0 connected" }
+  - exec: python3 ../tools/gamepad.py unplug
+  - assert_running
+
+analyze:
+  - run: python3 ../analyzers/app_log.py

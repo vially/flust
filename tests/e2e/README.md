@@ -47,6 +47,9 @@ The `semantics` scenario also needs AT-SPI (`at-spi2-core`, with its
 `Atspi` bindings for Python through PyGObject), `dbus-run-session`,
 `dbus-daemon` and `gdbus`.
 
+The `gamepad` scenarios need `/dev/uinput` to be writable, which it is for
+the user of the desktop where Steam's udev rules are installed.
+
 ## Running
 
 waytape does not build the app. Build it first, and again after changing
@@ -64,6 +67,7 @@ tests/e2e/run.py drag-edges steps     # some of them
 tests/e2e/run.py --target surface     # all of them, with the other render target
 tests/e2e/run.py --skia               # all of them, rendered with Skia
 tests/e2e/run.py --repeat 5 storm     # five times, to catch what is rare
+tests/e2e/run.py --gamepad gamepad    # with a virtual game controller (see below)
 
 waytape run tests/e2e/scenarios/drag-edges.yaml       # one, in full
 waytape check tests/e2e/scenarios/*.yaml              # validate, don't run
@@ -178,6 +182,14 @@ With `PROBE_WINDOWS=startup` it is the usual probe, which also tries to
 open a window, and prints `probe: window refused: CODE: MESSAGE` when it
 is refused, for the `windows-startup` scenario.
 
+With `PROBE_GAMEPAD=1` it shows three buttons in a row, and prints
+`probe: focus N` and `probe: activate N` for them, and every key event:
+`probe: key down|repeat|up KEY (PHYSICAL KEY)`, with `, synthesized` in the
+parentheses if it is. With `PROBE_GAMEPAD=off` it does the same, but has
+Flust leave game controllers alone
+(`ApplicationBuilder::with_gamepad_input`). That is for the `gamepad` and
+`gamepad-off` scenarios.
+
 With `PROBE_PLUGIN=1` its runner adds a plugin of its own
 (`app/src/plugin.rs`), which calls Dart from a thread three times. It
 prints `probe: plugin tick N` for each, for the `plugin` scenario.
@@ -274,6 +286,18 @@ accessibility is off once it exits. The scenario ends with that.
 Flutter's GTK embedder is not put through this scenario: it waits for
 what Flust logs.
 
+## Game controllers
+
+The `gamepad` scenarios plug in an Xbox 360 controller that does not exist:
+`tools/gamepad.py` has the kernel make one, through `/dev/uinput`, and
+presses its buttons.
+
+**The whole machine sees that controller**, not only the scenario's
+session. The desktop, Steam and games that run get its buttons as well. So
+`run.py` skips these scenarios unless it is given `--gamepad`. Close what
+reacts to a controller first, and don't run two of them at the same time:
+each would get the other's buttons.
+
 ## Scenarios
 
 For the probe app:
@@ -302,6 +326,8 @@ For the probe app:
 | `semantics` | What a screen reader sees of the app, and that what it asks for reaches the app |
 | `shapes` | Paths, clips and antialiasing: what the renderer draws |
 | `plugin` | A plugin of the app's own calls Dart from a thread |
+| `gamepad` | A controller plugged in while the app runs: its D-pad and stick move the focus, its buttons are keys, a held direction repeats, and what is held is released when the window loses the focus or the controller is unplugged |
+| `gamepad-off` | An app that has Flust leave controllers alone gets no keys from one |
 
 For the windowing app, with the framebuffer target only:
 
@@ -330,6 +356,7 @@ app's surface belongs exactly inside that border.
 | `probe_frames.py` | In any displayed frame, the app's picture is not at the window's position and size, or not all of it is there. Reports `size`, `offset`, `damaged`, `no-content` per frame in `probe-frames.tsv`. `--scale` and `--scale-from` tell it the output's scale, `--startup` has it check the frames from before the first step too, and `--window-size` the size the window has to have in all of them |
 | `probe_cadence.py` | While animating: the picture stands still for more than 100 ms, more than 5% of the frames the app painted were never displayed, or frames are displayed out of order |
 | `protocol.py` | The app answers a configure with a commit that has no buffer of the configured size, commits a buffer that does not fit the buffer scale, commits buffers faster than the output refreshes, or gets a protocol error. Reads the `WAYLAND_DEBUG` trace in `app.log` |
+| `key_events.py` | A key goes down twice, goes up or repeats without being down, or is never released |
 | `app_log.py` | The app logs a warning, an error or a panic |
 | `window_fill.py` | Any app: magenta inside the border (the buffer is smaller than the window) or content outside it |
 

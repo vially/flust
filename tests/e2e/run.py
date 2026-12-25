@@ -7,6 +7,11 @@
     tests/e2e/run.py --target surface     # rendering straight into the window (with Skia)
     tests/e2e/run.py --skia               # rendering with Skia instead of Impeller
     tests/e2e/run.py --repeat 5 storm     # five times, to catch what is rare
+    tests/e2e/run.py --gamepad gamepad    # with a virtual game controller
+
+The `gamepad` scenarios plug in a virtual game controller, which the whole
+machine sees: the desktop, Steam and games that run get its buttons as well.
+They are skipped without --gamepad.
 
 The `windowing` scenarios run the app with windows of its own, which only
 Flutter's master channel can build (see README.md); they are skipped while
@@ -52,6 +57,8 @@ SCENARIOS = [
     "semantics",
     "shapes",
     "plugin",
+    "gamepad",
+    "gamepad-off",
     "windowing",
     "windowing-state",
     "windowing-dialog",
@@ -65,8 +72,12 @@ PRIVATE_BUS = {"semantics", "windows-semantics"}
 # logs, Flutter's own Linux embedder exits with code 0 whatever exit code
 # the app asks for, which `exit` checks, the `windows` ones use Flust's
 # test hook for windows, `startup-fullscreen` is about an option of Flust's
-# runner, and `plugin` about a plugin in Rust.
+# runner, `plugin` about a plugin in Rust, and Flutter's own Linux embedder
+# does not read game controllers.
 FLUST_ONLY = {"semantics", "exit", "windows", "windows-startup", "windows-semantics", "startup-fullscreen", "plugin"}
+# These plug in a virtual game controller, for the whole machine.
+GAMEPAD = {"gamepad", "gamepad-off"}
+FLUST_ONLY |= GAMEPAD
 # These run the app with windows of its own, through Flutter's windowing API.
 WINDOWING = {"windowing", "windowing-state", "windowing-dialog", "windowing-popup"}
 FLUST_ONLY |= WINDOWING
@@ -97,6 +108,11 @@ def main():
         action="store_true",
         help="have Flust render with Skia instead of Impeller",
     )
+    parser.add_argument(
+        "--gamepad",
+        action="store_true",
+        help="run the scenarios with a virtual game controller too, which the whole machine sees",
+    )
     parser.add_argument("--repeat", type=int, default=1, metavar="N", help="run each scenario N times")
     args = parser.parse_args()
     if args.reference and args.target != "framebuffer":
@@ -122,6 +138,9 @@ def main():
             continue
         if args.target == "surface" and name in FRAMEBUFFER_ONLY:
             print(f"SKIPPED {name}: not for the surface target")
+            continue
+        if name in GAMEPAD and not args.gamepad:
+            print(f"SKIPPED {name}: the whole machine sees its virtual controller (--gamepad runs it)")
             continue
         if name in WINDOWING and not WINDOWING_APP.exists():
             print(f"SKIPPED {name}: the windowing app is not built (tests/e2e/build-app.sh windowing)")

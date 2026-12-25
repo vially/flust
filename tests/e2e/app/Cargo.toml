@@ -9,7 +9,7 @@ publish = false
 [workspace]
 
 [dependencies]
-flust = { path = "../../../flust", features = ["testing"] }
+flust = { path = "../../../flust", features = ["gamepad", "testing"] }
 # What a plugin is written against.
 flust-engine = { path = "../../../flust-engine" }
 tracing-subscriber = "0.3"
