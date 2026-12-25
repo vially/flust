@@ -18,8 +18,11 @@ APP is the name the application has on the accessibility bus: the name of
 its executable. Waits for it to show up, and for it to have a window.
 
 NODE is `role:name`, or `role:name:state,state` for a node that also has to
-be in these states. Roles and states are spelled as the tree prints them. A
-node that is not there yet is waited for.
+be in these states. Roles and states are spelled as the tree prints them.
+
+A node that is not there yet is waited for. So is one that goes away while the
+tree is read, which happens when the app has just changed what it shows: the
+tree is then read again from the start.
 """
 
 import argparse
@@ -43,23 +46,45 @@ STATES = [
 ]
 
 
+def wait_for(look, deadline):
+    """Calls `look` until it returns something, and returns that. Returns
+    `None` if it has not by the deadline.
+
+    A node can be gone by the time it is asked for something, which is an
+    error. That is only raised if there still is one at the deadline.
+    """
+    while True:
+        try:
+            found = look()
+            if found is not None:
+                return found
+            if time.monotonic() >= deadline:
+                return None
+        except GLib.Error:
+            if time.monotonic() >= deadline:
+                raise
+        time.sleep(0.1)
+
+
 def find_app(name):
+    """The application, if it is there and has a window."""
     desktop = Atspi.get_desktop(0)
     for i in range(desktop.get_child_count()):
-        app = desktop.get_child_at_index(i)
-        if app is not None and app.get_name() == name:
-            return app
+        try:
+            app = desktop.get_child_at_index(i)
+            if app is not None and app.get_name() == name and app.get_child_count() > 0:
+                return app
+        except GLib.Error:
+            # Another application that is about to go must not hide this one.
+            continue
     return None
 
 
 def wait_for_app(name, timeout):
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        app = find_app(name)
-        if app is not None and app.get_child_count() > 0:
-            return app
-        time.sleep(0.2)
-    sys.exit(f"no application called {name!r} with a window on the accessibility bus")
+    app = wait_for(lambda: find_app(name), time.monotonic() + timeout)
+    if app is None:
+        sys.exit(f"no application called {name!r} with a window on the accessibility bus")
+    return app
 
 
 def walk(node, depth=0):
@@ -123,11 +148,14 @@ def text_of(node):
     return Atspi.Text.get_text(node, 0, Atspi.Text.get_character_count(node))
 
 
-def named(app, name):
-    for node, _ in walk(app):
-        if node.get_name() == name:
-            return node
-    sys.exit(f"no node called {name!r}")
+def named(app, name, timeout):
+    def look():
+        return next((node for node, _ in walk(app) if node.get_name() == name), None)
+
+    node = wait_for(look, time.monotonic() + timeout)
+    if node is None:
+        sys.exit(f"no node called {name!r}")
+    return node
 
 
 def main():
@@ -145,7 +173,7 @@ def main():
     app = wait_for_app(args.app, args.timeout)
 
     if args.click is not None:
-        node = named(app, args.click)
+        node = named(app, args.click, args.timeout)
         # Listening before the click, so that the announcement is not missed.
         announcements = []
         if args.expect_announcement is not None:
@@ -166,41 +194,52 @@ def main():
 
     if args.set_text is not None:
         name, text = args.set_text
-        if not Atspi.EditableText.set_text_contents(named(app, name), text):
+        if not Atspi.EditableText.set_text_contents(named(app, name, args.timeout), text):
             sys.exit(f"the text of {name!r} could not be set")
         return
 
     if args.select is not None:
         name, start, end = args.select
-        node = named(app, name)
+        node = named(app, name, args.timeout)
         # A text field without a selection has none to change.
         start, end = int(start), int(end)
         if not (Atspi.Text.set_selection(node, 0, start, end) or Atspi.Text.add_selection(node, start, end)):
             sys.exit(f"the selection of {name!r} could not be set")
         return
 
+    expected = {spec: lambda spec=spec: has_node(app, spec) for spec in args.expect}
+    if args.expect_text is not None:
+        name, text = args.expect_text
+        expected[f"the text {text!r} in {name!r}"] = lambda: any(
+            node.get_name() == name and text_of(node) == text for node, _ in walk(app)
+        )
+
+    def all_there():
+        # What has been there once is not looked for again.
+        for what, is_there in list(expected.items()):
+            if is_there():
+                del expected[what]
+        return None if expected else True
+
+    def tree():
+        return ["  " * depth + describe(node) for node, depth in walk(app)]
+
     # Changes take a moment to arrive.
     deadline = time.monotonic() + args.timeout
-    missing = args.expect
-
-    def has_text():
-        if args.expect_text is None:
-            return True
-        name, text = args.expect_text
-        return any(node.get_name() == name and text_of(node) == text for node, _ in walk(app))
-
-    while (missing or not has_text()) and time.monotonic() < deadline:
-        missing = [spec for spec in missing if not has_node(app, spec)]
-        if missing or not has_text():
-            time.sleep(0.1)
-    if not has_text():
-        missing = [*missing, "the text {1!r} in {0!r}".format(*args.expect_text)]
-
-    for node, depth in walk(app):
-        print("  " * depth + describe(node))
-    if missing:
-        sys.exit("missing: " + ", ".join(missing))
+    problems = []
+    try:
+        wait_for(all_there, deadline)
+        print("\n".join(wait_for(tree, deadline)))
+    except GLib.Error as error:
+        problems.append(f"the tree could not be read: {error.message}")
+    if expected:
+        problems.append("missing: " + ", ".join(expected))
+    if problems:
+        sys.exit("\n".join(problems))
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except GLib.Error as error:
+        sys.exit(f"the application could not be asked: {error.message}")
