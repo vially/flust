@@ -140,13 +140,13 @@ Touches (`wl_touch`) reach the app as pointer events of the kind `PointerDeviceK
 - **Cancel:** touches are cancelled, not lifted, when the compositor takes them over (for a gesture of its own), when their window is destroyed, and when the touchscreen goes away. No tap comes of them.
 - **Frames:** what a compositor puts in one `wl_touch.frame` reaches the app together. gamescope does not send that event before 3.17.1, so nothing waits for it: see `src/application/touch.rs`.
 
-gamescope turns touches into clicks by default. The app only gets touches with `--default-touch-mode 4`.
+gamescope turns touches into clicks by default. The app only gets touches with `--default-touch-mode 4`. In the Steam Deck's Gaming Mode, Steam sets that mode of the session's gamescope for every game (`STEAM_TOUCH_CLICK_MODE`), and may set another one.
 
 ### Limitations
 
 - **No shape or orientation** of a touch: Flutter's embedder API has nothing for them.
 - **No styluses, tablets or touchpad gestures.** Those are other Wayland protocols.
-- **Only tried with a simulated touchscreen** so far.
+- **Tried on one touchscreen** so far, a Steam Deck's, in a nested gamescope 3.16.30. Otherwise only with a simulated one.
 
 ### Testing
 
