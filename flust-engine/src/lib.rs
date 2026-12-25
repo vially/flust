@@ -728,12 +728,29 @@ impl FlutterEngine {
     }
 
     pub fn send_pointer_event(&self, event: FlutterPointerEvent) {
+        self.send_pointer_events([event]);
+    }
+
+    /// Sends pointer events that belong together, such as what several
+    /// fingers did at the same time. The framework gets all of them before
+    /// it does anything else.
+    pub fn send_pointer_events(&self, events: impl IntoIterator<Item = FlutterPointerEvent>) {
         if !self.is_platform_thread() {
             panic!("Not on platform thread");
         }
 
+        let events: Vec<flust_engine_sys::FlutterPointerEvent> =
+            events.into_iter().map(Into::into).collect();
+        // The engine takes a call without events for a mistake.
+        if events.is_empty() {
+            return;
+        }
         unsafe {
-            flust_engine_sys::FlutterEngineSendPointerEvent(self.engine_ptr(), &event.into(), 1);
+            flust_engine_sys::FlutterEngineSendPointerEvent(
+                self.engine_ptr(),
+                events.as_ptr(),
+                events.len(),
+            );
         }
     }
 
