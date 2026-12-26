@@ -131,6 +131,24 @@ The work is tracked in https://forge.lab.vially.dev/vially/flust/issues/7.
 - **Windows created from Dart can not be drawn into straight**: they need the default `FlutterOpenGLTargetType::Framebuffer`.
 - **Ahead-of-time builds need the feature passed by hand.** `flutter run` and `flutter build bundle` compile the app with the windowing feature (as the `FLUTTER_ENABLED_FEATURE_FLAGS` Dart define), but `flutter assemble`, which builds an AOT `libapp.so`, only compiles with the defines it is given: add `-dDartDefines=$(printf FLUTTER_ENABLED_FEATURE_FLAGS=windowing | base64)`. Without it, the app throws an `UnsupportedError` when it creates a window. Flutter publishes no AOT engine library of a master commit for embedders either.
 
+## Keys and text
+
+The app gets one key event at a time: the next one is sent when it has answered the one before. The answer says whether the app has handled the key, and only if it has not is the key's character written into the text field. So a key that is a shortcut writes nothing, and a character typed right after a shortcut that changes the text, or moves to another field, goes into the new text. See `src/key_queue.rs`.
+
+- **Order:** clicks, scrolling, focus changes and the request to close a window wait for the keys before them.
+- **No answer:** if nothing comes for a second although the app is not busy, the key counts as not handled, the app logs a warning, and nothing waits until the app answers again.
+- **Repeats** of a held key are left out while the app is too slow for them, so that they stop when the key is up.
+- **Home and End** are handled by Flutter in a text field: they go to the start and the end of the line.
+
+### Limitations
+
+- **No input methods** (`zwp_text_input_v3`): text comes from the keys, with the compose key and dead keys of the keyboard layout.
+- **Touches do not wait for keys.** If the app was busy, a touch may reach it before a key that was pressed earlier (https://forge.lab.vially.dev/vially/flust/issues/67).
+
+### Testing
+
+The `keys` scenario types while the app is stopped, so that everything arrives at once. See [`tests/e2e/README.md`](../tests/e2e/README.md).
+
 ## Touchscreens
 
 Touches (`wl_touch`) reach the app as pointer events of the kind `PointerDeviceKind.touch`, one device per finger, so Flutter's gestures work as on a phone: a swipe scrolls a list, and two fingers pinch.
