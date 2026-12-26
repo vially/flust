@@ -154,6 +154,37 @@ gamescope turns touches into clicks by default. The app only gets touches with `
 
 The `touch`, `touch-no-frames`, `touch-flick`, `touch-flick-no-times` and `windowing-touch` scenarios put a touchscreen between the app and the compositor. See [`tests/e2e/README.md`](../tests/e2e/README.md).
 
+## Clipboard
+
+Flutter's `Clipboard`, and with it text fields, copy and paste text through the compositor's clipboard (`wl_data_device`): see `src/clipboard.rs`.
+
+- **A copy can fail.** Wayland only lets an app copy while it has the keyboard focus, and in response to input. If the app does not, or the compositor ignores the request, `Clipboard.setData` throws a `PlatformException` with the code `copy-failed`. A compositor does not say that it ignores a request: Flust waits up to a second for it to offer the text back. Flutter's own Linux embedder always reports success.
+- **What counts as input** is up to the compositor. Getting the focus usually does, but not once another program has copied since. A game controller does not: the compositor knows nothing about it.
+- **A paste does not block the app.** The text comes from the program that copied it. If nothing comes for five seconds, `Clipboard.getData` returns null, as it does if there is no text or the app does not have the focus.
+- **The primary selection**, which a click of the middle button pastes, is left alone. Flutter has no API for it.
+
+To tell the user when nothing was copied:
+
+```dart
+try {
+  await Clipboard.setData(ClipboardData(text: text));
+  showMessage('Copied');
+} on PlatformException {
+  showMessage('Could not copy');
+}
+```
+
+### Limitations
+
+- **Text only**, as in Flutter.
+- **What was copied is gone when the app exits**, unless the desktop has a clipboard manager that keeps it.
+- **Copying fails in gamescope before 3.17.1**, and with it in the Steam Deck's Gaming Mode as of SteamOS's gamescope 3.16.30: it ignores the request.
+- **Tried on** sway, Hyprland 0.57 and, copying only, a gamescope 3.17.4 that runs in a window. The compositor has to offer the app what it copied with all of its types: that is how Flust recognizes it.
+
+### Testing
+
+The `clipboard` scenario copies and pastes between the app and another program. See [`tests/e2e/README.md`](../tests/e2e/README.md).
+
 ## Game controllers
 
 Wayland has no protocol for game controllers, so Flust reads them itself, with [gilrs](https://gitlab.com/gilrs-project/gilrs), and sends their buttons to the app as key events. Controllers can be plugged in and out while the app runs. The app needs no code for that to be of use: Flutter's default shortcuts move the focus with the arrow keys and activate what has it with `gameButtonA`.
