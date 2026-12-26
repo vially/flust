@@ -273,6 +273,7 @@ tests/e2e/tools/atspi_tree.py flust-e2e-probe --expect "button:Increment:enabled
 tests/e2e/tools/atspi_tree.py flust-e2e-probe --click Increment
 tests/e2e/tools/atspi_tree.py flust-e2e-probe --set-text Message "Hi there"
 tests/e2e/tools/atspi_tree.py flust-e2e-probe --click Increment --expect-announcement "Counted to 1"
+tests/e2e/tools/atspi_tree.py flust-e2e-probe --expect-size "Flust E2E Probe" 624 464
 ```
 
 Applications only put their tree on the accessibility bus once

@@ -13,6 +13,8 @@ readers use.
                                           select a part of its text
     atspi_tree.py APP --expect-text NAME TEXT
                                           fail unless that is its text
+    atspi_tree.py APP --expect-size NAME WIDTH HEIGHT
+                                          fail unless it has that size
 
 APP is the name the application has on the accessibility bus: the name of
 its executable. Waits for it to show up, and for it to have a window.
@@ -148,6 +150,14 @@ def text_of(node):
     return Atspi.Text.get_text(node, 0, Atspi.Text.get_character_count(node))
 
 
+def size_of(node):
+    """The size of a node that is somewhere in the window."""
+    if node.get_component_iface() is None:
+        return None
+    extents = node.get_extents(Atspi.CoordType.WINDOW)
+    return extents.width, extents.height
+
+
 def named(app, name, timeout):
     def look():
         return next((node for node, _ in walk(app) if node.get_name() == name), None)
@@ -167,6 +177,7 @@ def main():
     parser.add_argument("--set-text", nargs=2, metavar=("NAME", "TEXT"))
     parser.add_argument("--select", nargs=3, metavar=("NAME", "START", "END"))
     parser.add_argument("--expect-text", nargs=2, metavar=("NAME", "TEXT"))
+    parser.add_argument("--expect-size", nargs=3, metavar=("NAME", "WIDTH", "HEIGHT"))
     parser.add_argument("--timeout", type=float, default=4.0)
     args = parser.parse_args()
 
@@ -212,6 +223,13 @@ def main():
         name, text = args.expect_text
         expected[f"the text {text!r} in {name!r}"] = lambda: any(
             node.get_name() == name and text_of(node) == text for node, _ in walk(app)
+        )
+
+    if args.expect_size is not None:
+        name, width, height = args.expect_size
+        size = int(width), int(height)
+        expected[f"the size {width}x{height} of {name!r}"] = lambda: any(
+            node.get_name() == name and size_of(node) == size for node, _ in walk(app)
         )
 
     def all_there():

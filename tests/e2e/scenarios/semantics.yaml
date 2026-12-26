@@ -44,6 +44,10 @@ steps:
       "panel:Two unread messages"
       "heading:Today"
       "label:Show more"
+  # Orca's flat review leaves out what is not inside the window.
+  - exec: >-
+      python3 ../tools/atspi_tree.py flust-e2e-probe
+      --expect-size "Flust E2E Probe" 624 464
 
   - mark: button
   - exec: python3 ../tools/atspi_tree.py flust-e2e-probe --click Increment
