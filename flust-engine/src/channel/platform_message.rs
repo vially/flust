@@ -84,15 +84,20 @@ pub struct PlatformMessage<'a, 'b> {
     pub response_handle: Option<PlatformMessageResponseHandle>,
 }
 
-impl<'a, 'b> From<PlatformMessage<'a, 'b>> for FlutterPlatformMessage {
-    fn from(mut val: PlatformMessage<'a, 'b>) -> Self {
-        FlutterPlatformMessage {
+impl PlatformMessage<'_, '_> {
+    /// Passes the message to `send` in the form that the engine takes.
+    ///
+    /// The engine copies the name of the channel and the data, so both only
+    /// have to live as long as `send` runs.
+    pub(crate) fn with_raw<R>(self, send: impl FnOnce(&FlutterPlatformMessage) -> R) -> R {
+        let channel = CString::new(&*self.channel).unwrap();
+        send(&FlutterPlatformMessage {
             struct_size: mem::size_of::<FlutterPlatformMessage>(),
-            channel: CString::new(&*val.channel).unwrap().into_raw(),
-            message: val.message.as_ptr(),
-            message_size: val.message.len(),
-            response_handle: val.response_handle.take().map_or(ptr::null(), Into::into),
-        }
+            channel: channel.as_ptr(),
+            message: self.message.as_ptr(),
+            message_size: self.message.len(),
+            response_handle: self.response_handle.map_or(ptr::null(), Into::into),
+        })
     }
 }
 
@@ -117,5 +122,27 @@ impl From<FlutterPlatformMessage> for PlatformMessage<'_, '_> {
                 response_handle,
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn with_raw() {
+        let message = PlatformMessage {
+            channel: "flutter/keyevent".into(),
+            message: b"{}",
+            response_handle: None,
+        };
+
+        message.with_raw(|raw| {
+            let channel = unsafe { CStr::from_ptr(raw.channel) };
+            assert_eq!(channel.to_str(), Ok("flutter/keyevent"));
+            let data = unsafe { std::slice::from_raw_parts(raw.message, raw.message_size) };
+            assert_eq!(data, b"{}");
+            assert!(raw.response_handle.is_null());
+        });
     }
 }
