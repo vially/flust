@@ -57,6 +57,7 @@ SCENARIOS = [
     "semantics",
     "shapes",
     "plugin",
+    "clipboard",
     "touch",
     "touch-no-frames",
     "touch-flick",
@@ -78,10 +79,12 @@ PRIVATE_BUS = {"semantics", "windows-semantics"}
 # logs, Flutter's own Linux embedder exits with code 0 whatever exit code
 # the app asks for, which `exit` checks, the `windows` ones use Flust's
 # test hook for windows, `startup-fullscreen` is about an option of Flust's
-# runner, `plugin` about a plugin in Rust, the `touch` ones count on how Flust
-# numbers fingers, and Flutter's own Linux embedder does not read game
-# controllers.
+# runner, `plugin` about a plugin in Rust, `clipboard` checks that a copy that
+# fails is reported, which Flutter's own Linux embedder does not do, the
+# `touch` ones count on how Flust numbers fingers, and Flutter's own Linux
+# embedder does not read game controllers.
 FLUST_ONLY = {"semantics", "exit", "windows", "windows-startup", "windows-semantics", "startup-fullscreen", "plugin"}
+FLUST_ONLY |= {"clipboard"}
 FLUST_ONLY |= {"touch", "touch-no-frames", "touch-flick", "touch-flick-no-times"}
 # These plug in a virtual game controller, for the whole machine.
 GAMEPAD = {"gamepad", "gamepad-off", "gamepad-ignored"}

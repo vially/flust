@@ -37,6 +37,9 @@
 //   what fingers do, for the tests of touchscreens. With
 //   `PROBE_TOUCH_STALL=100`, the app is busy for 100 ms late in each swipe,
 //   from the tenth move of a finger on.
+// - `PROBE_CLIPBOARD=1`: show a text field and an area to tap instead, and
+//   copy and paste, on input and without any, for the test of the clipboard
+//   (`ClipboardProbe`).
 // - `PROBE_PLUGIN=1`: have the runner's own plugin call this app from a
 //   thread, and print the calls.
 import 'dart:async';
@@ -67,6 +70,15 @@ void main() {
   if (Platform.environment['PROBE_TOUCH'] == '1') {
     _printTouches();
     runApp(const TouchProbe());
+    return;
+  }
+  if (Platform.environment['PROBE_CLIPBOARD'] == '1') {
+    runApp(
+      WidgetsApp(
+        color: backgroundColor,
+        builder: (BuildContext context, _) => const ClipboardProbe(),
+      ),
+    );
     return;
   }
   if (Platform.environment['PROBE_PLUGIN'] == '1') {
@@ -199,6 +211,124 @@ class _PrintingScrollPhysics extends ClampingScrollPhysics {
       print('probe: list let go at speed ${velocity.round()}');
     }
     return super.createBallisticSimulation(position, velocity);
+  }
+}
+
+/// A text field in the top half, with the focus, and an area below it that
+/// copies when it is tapped, and copies a long text when it is tapped with the
+/// right button. Prints what becomes of every copy and paste, and what is in
+/// the text field.
+///
+/// Signals have it use the clipboard without any input: SIGUSR1 copies, and
+/// SIGUSR2 pastes. While it waits for what it pastes, it says that it is alive
+/// twice a second.
+class ClipboardProbe extends StatefulWidget {
+  const ClipboardProbe({super.key});
+
+  @override
+  State<ClipboardProbe> createState() => _ClipboardProbeState();
+}
+
+class _ClipboardProbeState extends State<ClipboardProbe> {
+  final TextEditingController _text = TextEditingController();
+  final FocusNode _textFocus = FocusNode();
+  final List<StreamSubscription<ProcessSignal>> _signals =
+      <StreamSubscription<ProcessSignal>>[];
+  late final Timer _alive;
+  int _copies = 0;
+  int _pastes = 0;
+
+  /// Whether the last paste has no answer yet.
+  bool _pasting = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _text.addListener(() => print('probe: text "${_text.text}"'));
+    _signals.add(ProcessSignal.sigusr1.watch().listen((_) => _copy()));
+    _signals.add(ProcessSignal.sigusr2.watch().listen((_) => _paste()));
+    _alive = Timer.periodic(const Duration(milliseconds: 500), (_) {
+      if (_pasting) {
+        print('probe: alive during paste $_pastes');
+      }
+    });
+    print('probe: clipboard ready');
+  }
+
+  @override
+  void dispose() {
+    _alive.cancel();
+    for (final StreamSubscription<ProcessSignal> signal in _signals) {
+      signal.cancel();
+    }
+    _text.dispose();
+    _textFocus.dispose();
+    super.dispose();
+  }
+
+  Future<void> _copy({bool long = false}) async {
+    final int copy = ++_copies;
+    final String text = long ? 'copy $copy ' * 50000 : 'copy $copy';
+    try {
+      await Clipboard.setData(ClipboardData(text: text));
+      print('probe: copy $copy done');
+    } on PlatformException catch (error) {
+      print('probe: copy $copy failed: ${error.code}: ${error.message}');
+    }
+  }
+
+  Future<void> _paste() async {
+    final int paste = ++_pastes;
+    _pasting = true;
+    try {
+      print('probe: has text ${await Clipboard.hasStrings()}');
+      final ClipboardData? data = await Clipboard.getData(Clipboard.kTextPlain);
+      final String? text = data?.text;
+      final String pasted = switch (text) {
+        null => 'nothing',
+        String(length: > 100) => '${text.length} characters',
+        _ => '"$text"',
+      };
+      print('probe: paste $paste $pasted');
+    } on PlatformException catch (error) {
+      print('probe: paste $paste failed: ${error.code}: ${error.message}');
+    } finally {
+      _pasting = false;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ColoredBox(
+      color: backgroundColor,
+      child: Column(
+        children: <Widget>[
+          Expanded(
+            child: EditableText(
+              controller: _text,
+              focusNode: _textFocus,
+              autofocus: true,
+              style: const TextStyle(color: oneColor, fontSize: 20),
+              cursorColor: oneColor,
+              backgroundCursorColor: barColor,
+            ),
+          ),
+          Expanded(
+            // Tapping it does not take the focus from the text field.
+            child: TextFieldTapRegion(
+              child: GestureDetector(
+                onTap: _copy,
+                onSecondaryTap: () => _copy(long: true),
+                child: const ColoredBox(
+                  color: barColor,
+                  child: SizedBox.expand(),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 }
 

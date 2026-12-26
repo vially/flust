@@ -1,0 +1,113 @@
+# Copying and pasting, from and into another program. The app is told when
+# nothing was copied, and goes on while it waits for text to paste.
+#
+# The app copies `copy N` and prints what became of it, and prints what it
+# pastes. SIGUSR1 has it copy and SIGUSR2 paste, both without any input.
+#
+# `tools/clipboard.py` is the other program. This is the clipboard of the
+# scenario's own compositor, not the one of the desktop.
+# The app is the probe app, built by ../build-app.sh, run from its build
+# directory, where the Flutter bundle (data/) and the engine library (lib/)
+# sit next to it.
+app:
+  command: ./flust-e2e-probe
+  cwd: ../app/build/flust/debug/bundle
+  env:
+    RUST_LOG: info,flust_sctk::clipboard=debug
+    LD_LIBRARY_PATH: lib
+    PROBE_CLIPBOARD: "1"
+
+session:
+  output:
+    size: 1280x800
+  window:
+    size: 624x464
+    position: [108, 108]
+
+steps:
+  - wait: stable
+  - wait: { for: log, match: "probe: clipboard ready" }
+
+  # The window has the focus. That is enough, as for an app that is used with
+  # a game controller.
+  - mark: copy before any input
+  - exec: python3 ../tools/clipboard.py copy "primary" --primary
+  - exec: sh -c 'kill -USR1 $WAYTAPE_APP_PID'
+  - wait: { for: log, match: "probe: copy 1 done" }
+  - exec: python3 ../tools/clipboard.py expect "copy 1"
+
+  # Another program copied since the app last had input. The compositor
+  # ignores the app's request then, and does not say so.
+  - mark: copy that the compositor ignores
+  - exec: python3 ../tools/clipboard.py copy "from elsewhere"
+  - exec: sh -c 'kill -USR1 $WAYTAPE_APP_PID'
+  - wait: { for: log, match: "probe: copy 2 failed: copy-failed: The compositor did not" }
+  - exec: python3 ../tools/clipboard.py expect "from elsewhere"
+
+  - mark: paste from another program
+  - exec: sh -c 'kill -USR2 $WAYTAPE_APP_PID'
+  - wait: { for: log, match: 'probe: paste 1 "from elsewhere"' }
+  - assert_log: "probe: has text true"
+  - assert_log: { absent: "probe: has text false" }
+
+  - mark: copy after a click
+  - click: [300, 400]
+  - wait: { for: log, match: "probe: copy 3 done" }
+  - exec: python3 ../tools/clipboard.py expect "copy 3"
+  # Its own text.
+  - exec: sh -c 'kill -USR2 $WAYTAPE_APP_PID'
+  - wait: { for: log, match: 'probe: paste 2 "copy 3"' }
+
+  # More than a pipe holds.
+  - mark: long text
+  - click: { at: [300, 400], button: right }
+  - wait: { for: log, match: "probe: copy 4 done" }
+  - exec: python3 ../tools/clipboard.py expect "copy 4 " --repeat 50000
+  - exec: python3 ../tools/clipboard.py copy "elsewhere " --repeat 50000
+  - exec: sh -c 'kill -USR2 $WAYTAPE_APP_PID'
+  - wait: { for: log, match: "probe: paste 3 500000 characters" }
+
+  - mark: text field
+  - type: "typed"
+  - wait: { for: log, match: 'probe: text "typed"' }
+  - key: ctrl+a
+  - key: ctrl+c
+  - exec: python3 ../tools/clipboard.py expect "typed"
+  - exec: python3 ../tools/clipboard.py copy " and pasted"
+  - key: End
+  - key: ctrl+v
+  - wait: { for: log, match: 'probe: text "typed and pasted"' }
+  - key: ctrl+a
+  - key: ctrl+x
+  - exec: python3 ../tools/clipboard.py expect "typed and pasted"
+  - key: ctrl+v
+  - key: ctrl+v
+  - wait: { for: log, match: 'probe: text "typed and pastedtyped and pasted"' }
+
+  - mark: without the focus
+  - exec: swaymsg workspace elsewhere
+  - sleep: 200ms
+  - exec: sh -c 'kill -USR1 $WAYTAPE_APP_PID'
+  - wait: { for: log, match: "probe: copy 5 failed: copy-failed: The app does not have" }
+  - exec: python3 ../tools/clipboard.py expect "typed and pasted"
+  - exec: sh -c 'kill -USR2 $WAYTAPE_APP_PID'
+  - wait: { for: log, match: "probe: paste 4 nothing" }
+  - assert_log: "probe: has text false"
+  - exec: swaymsg workspace back_and_forth
+  - wait: stable
+
+  - mark: a program that does not send its text
+  - exec: python3 ../tools/clipboard.py hang "stuck"
+  - exec: sh -c 'kill -USR2 $WAYTAPE_APP_PID'
+  - wait: { for: log, match: "probe: alive during paste 5" }
+  - wait: { for: log, match: "probe: paste 5 nothing", timeout: 10s }
+  - click: [300, 400]
+  - wait: { for: log, match: "probe: copy 6 done" }
+  - exec: python3 ../tools/clipboard.py expect "copy 6"
+
+  # All of that left it alone.
+  - mark: primary selection
+  - exec: python3 ../tools/clipboard.py expect "primary" --primary
+
+analyze:
+  - run: python3 ../analyzers/app_log.py --allow "does not send its text"

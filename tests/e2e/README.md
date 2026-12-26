@@ -47,6 +47,8 @@ The `semantics` scenario also needs AT-SPI (`at-spi2-core`, with its
 `Atspi` bindings for Python through PyGObject), `dbus-run-session`,
 `dbus-daemon` and `gdbus`.
 
+The `clipboard` scenario needs `wl-clipboard`.
+
 The `gamepad` scenarios need `/dev/uinput` to be writable, which it is for
 the user of the desktop where Steam's udev rules are installed.
 
@@ -204,6 +206,15 @@ With `PROBE_PLUGIN=1` its runner adds a plugin of its own
 (`app/src/plugin.rs`), which calls Dart from a thread three times. It
 prints `probe: plugin tick N` for each, for the `plugin` scenario.
 
+With `PROBE_CLIPBOARD=1` it shows a text field, and an area below it that
+copies `copy N` when it is clicked, or that 50000 times with the right button.
+It also copies when it gets `SIGUSR1`, and pastes when it gets `SIGUSR2`, both
+without any input. It prints `probe: copy N done` or `probe: copy N failed:
+CODE: MESSAGE`, `probe: has text true|false` and `probe: paste N "TEXT"` (or
+`nothing`, or `COUNT characters`), `probe: alive during paste N` twice a second
+until the paste is done, and `probe: text "TEXT"` when the text field changes.
+That is for the `clipboard` scenario.
+
 ## The windowing app
 
 `windowing-app/lib/main.dart` uses Flutter's windowing API the way
@@ -321,6 +332,14 @@ Flutter's GTK embedder is not put through these: `touch.py` looks for the
 windows of the app the way Flust makes them, and the scenarios count on how
 Flust numbers fingers.
 
+## Clipboard
+
+The `clipboard` scenario copies and pastes between the app and another program,
+`tools/clipboard.py`, which uses `wl-copy` and `wl-paste`. They run in the
+scenario's own compositor, which has a clipboard of its own. The tool refuses to
+run anywhere but in a scenario, so that it does not touch the clipboard of your
+desktop.
+
 ## Game controllers
 
 The `gamepad` scenarios plug in an Xbox 360 controller that does not exist:
@@ -361,6 +380,7 @@ For the probe app:
 | `semantics` | What a screen reader sees of the app, and that what it asks for reaches the app |
 | `shapes` | Paths, clips and antialiasing: what the renderer draws |
 | `plugin` | A plugin of the app's own calls Dart from a thread |
+| `clipboard` | Copying and pasting between the app and another program, also in a text field: the app is told when nothing was copied, goes on while the other program does not send its text, and leaves the primary selection alone |
 | `touch` | A touchscreen: a tap, a swipe that scrolls a list, a pinch with both fingers in one packet, a finger that leaves the window, touches the compositor cancels, and the touchscreen unplugged and back |
 | `touch-no-frames` | A compositor that never sends `wl_touch.frame`: each event arrives when it happens |
 | `touch-flick` | A list goes on with the speed of the finger, also when the app stood still for a part of the flick |
