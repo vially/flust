@@ -10,7 +10,7 @@ use accesskit::{
 use flust_engine::{
     codec::{MessageCodec, Value, STANDARD_CODEC},
     semantics::{
-        FlutterCheckState, FlutterSemanticsAction, FlutterSemanticsCustomAction,
+        FlutterCheckState, FlutterRect, FlutterSemanticsAction, FlutterSemanticsCustomAction,
         FlutterSemanticsNode, FlutterSemanticsUpdate, FlutterTextDirection, FlutterTransformation,
         FlutterTristate,
     },
@@ -105,6 +105,7 @@ impl SemanticsTree {
     /// AccessKit tree.
     pub fn apply(&mut self, update: FlutterSemanticsUpdate) -> TreeUpdate {
         let had_root = self.nodes.contains_key(&FLUTTER_ROOT_ID);
+        let old_bounds = self.window_bounds();
 
         let mut changed: HashSet<i32> = std::mem::take(&mut self.incomplete);
         for node in update.nodes {
@@ -118,7 +119,9 @@ impl SemanticsTree {
         self.remove_unreachable_nodes();
 
         let mut nodes: Vec<(NodeId, Node)> = Vec::with_capacity(changed.len() + 1);
-        if had_root != self.nodes.contains_key(&FLUTTER_ROOT_ID) {
+        if had_root != self.nodes.contains_key(&FLUTTER_ROOT_ID)
+            || old_bounds != self.window_bounds()
+        {
             nodes.push((WINDOW_NODE_ID, self.build_window_node()));
         }
         for id in changed {
@@ -243,7 +246,19 @@ impl SemanticsTree {
         if self.nodes.contains_key(&FLUTTER_ROOT_ID) {
             window.set_children([node_id(FLUTTER_ROOT_ID)]);
         }
+        if let Some(bounds) = self.window_bounds() {
+            window.set_bounds(bounds);
+        }
         window
+    }
+
+    /// The bounds of the window, which are those of what Flutter draws in it.
+    ///
+    /// Orca's flat review only reads what is inside the bounds of the window:
+    /// nothing at all if it has none.
+    fn window_bounds(&self) -> Option<Rect> {
+        let root = self.nodes.get(&FLUTTER_ROOT_ID)?;
+        Some(affine(&root.transform).transform_rect_bbox(rect(&root.rect)))
     }
 
     /// Has an assistive technology say a message that is not part of what
@@ -338,23 +353,9 @@ impl SemanticsTree {
         }
         built.set_children(children);
 
-        built.set_bounds(Rect::new(
-            node.rect.left,
-            node.rect.top,
-            node.rect.right,
-            node.rect.bottom,
-        ));
+        built.set_bounds(rect(&node.rect));
         if node.transform != FlutterTransformation::IDENTITY {
-            // Any perspective a transform has is left out: assistive
-            // technologies work with flat rectangles.
-            built.set_transform(Affine::new([
-                node.transform.scale_x,
-                node.transform.skew_y,
-                node.transform.skew_x,
-                node.transform.scale_y,
-                node.transform.trans_x,
-                node.transform.trans_y,
-            ]));
+            built.set_transform(affine(&node.transform));
         }
 
         let mut is_named_by_tooltip = false;
@@ -623,6 +624,23 @@ fn translate_set_numeric_value(
     })
 }
 
+fn rect(rect: &FlutterRect) -> Rect {
+    Rect::new(rect.left, rect.top, rect.right, rect.bottom)
+}
+
+/// Any perspective a transform has is left out: assistive technologies work
+/// with flat rectangles.
+fn affine(transform: &FlutterTransformation) -> Affine {
+    Affine::new([
+        transform.scale_x,
+        transform.skew_y,
+        transform.skew_x,
+        transform.scale_y,
+        transform.trans_x,
+        transform.trans_y,
+    ])
+}
+
 /// The label and the value of a node that no flag describes, as one text.
 fn plain_text(node: &FlutterSemanticsNode) -> String {
     [&node.label, &node.value]
@@ -706,7 +724,7 @@ fn role_of(node: &FlutterSemanticsNode) -> Role {
 
 #[cfg(test)]
 mod tests {
-    use flust_engine::semantics::{FlutterRect, FlutterSemanticsActions, FlutterSemanticsFlags};
+    use flust_engine::semantics::{FlutterSemanticsActions, FlutterSemanticsFlags};
 
     use super::*;
 
@@ -797,6 +815,43 @@ mod tests {
         assert_eq!(ids(&update), [0, 1, WINDOW_NODE_ID.0]);
         assert_eq!(find(&update, WINDOW_NODE_ID).children(), [NodeId(0)]);
         assert_eq!(find(&update, NodeId(0)).children(), [NodeId(1)]);
+    }
+
+    #[test]
+    fn the_window_is_as_large_as_the_root() {
+        let root = |width, height| FlutterSemanticsNode {
+            rect: FlutterRect {
+                left: 0.0,
+                top: 0.0,
+                right: width,
+                bottom: height,
+            },
+            transform: FlutterTransformation {
+                scale_x: 2.0,
+                scale_y: 2.0,
+                ..FlutterTransformation::IDENTITY
+            },
+            ..node(0, &[1])
+        };
+        let mut tree = SemanticsTree::new("Probe");
+        assert_eq!(find(&tree.full_update(), WINDOW_NODE_ID).bounds(), None);
+
+        let first = tree.apply(update(vec![root(400.0, 300.0), button(1, "Send")]));
+        assert_eq!(
+            find(&first, WINDOW_NODE_ID).bounds(),
+            Some(Rect::new(0.0, 0.0, 800.0, 600.0))
+        );
+
+        let same = tree.apply(update(vec![root(400.0, 300.0)]));
+        assert_eq!(ids(&same), [0]);
+
+        let resized = tree.apply(update(vec![root(500.0, 300.0)]));
+        assert_eq!(ids(&resized), [0, WINDOW_NODE_ID.0]);
+        assert_eq!(
+            find(&resized, WINDOW_NODE_ID).bounds(),
+            Some(Rect::new(0.0, 0.0, 1000.0, 600.0))
+        );
+        assert_eq!(find(&resized, WINDOW_NODE_ID).children(), [NodeId(0)]);
     }
 
     #[test]
