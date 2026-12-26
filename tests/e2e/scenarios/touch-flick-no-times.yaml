@@ -1,0 +1,56 @@
+# As touch-flick.yaml, with a compositor that has no times for touches, such as
+# a gamescope that runs in a window. When a touch happened is a guess then, and
+# the speeds are less exact.
+app:
+  command: python3 ../../../../../tools/touch.py run --no-frames --count-events ./flust-e2e-probe
+  cwd: ../app/build/flust/debug/bundle
+  env:
+    RUST_LOG: info
+    LD_LIBRARY_PATH: lib
+    PROBE_TOUCH: "1"
+
+session:
+  output:
+    size: 1280x800
+  window:
+    size: 624x464
+    position: [108, 108]
+
+steps:
+  - wait: stable
+
+  - mark: the app keeps up
+  - exec: python3 ../tools/touch.py flick 100 400 0 -300
+  - sleep: 300ms
+  - exec: python3 ../tools/touch.py flick 100 100 0 300
+  - sleep: 300ms
+
+  - mark: a frame that takes too long
+  - exec: python3 ../tools/touch.py flick 100 400 0 -300 30 30
+  - sleep: 300ms
+  - exec: python3 ../tools/touch.py flick 100 100 0 300 30 30
+  - sleep: 300ms
+
+  - mark: a stall in the middle
+  - exec: python3 ../tools/touch.py flick 100 400 0 -300 30 50
+  - sleep: 300ms
+  - exec: python3 ../tools/touch.py flick 100 100 0 300 30 50
+  - sleep: 300ms
+
+  - mark: a stall from the start
+  - exec: python3 ../tools/touch.py flick 100 400 0 -300 10 60
+  - sleep: 300ms
+  - exec: python3 ../tools/touch.py flick 100 100 0 300 10 60
+  - sleep: 300ms
+
+  - mark: a stall until the finger is up
+  - exec: python3 ../tools/touch.py flick 100 400 0 -300 50 45
+  - sleep: 300ms
+  - exec: python3 ../tools/touch.py flick 100 100 0 300 50 45
+  - sleep: 300ms
+  - assert_running
+
+analyze:
+  # The thread that reads game controllers complains about being stopped.
+  - run: 'python3 ../analyzers/app_log.py --allow "epoll failed: EINTR"'
+  - run: python3 ../analyzers/flicks.py --count 10 --speed 3000 --tolerance 50

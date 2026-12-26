@@ -1,13 +1,18 @@
 #!/usr/bin/env python3
 """A touchscreen that does not exist, for scenarios to touch the app with.
 
-    touch.py run [--no-frames] [--] ./app    run the app with a touchscreen
+    touch.py run [--no-frames] [--count-events] [--] ./app
+                                     run the app with a touchscreen
 
     touch.py down 0 100 200          put finger 0 down at 100,200
     touch.py move 0 110 200 1 50 60  move fingers 0 and 1, in one frame
     touch.py up 0 1                  lift them, in one frame
     touch.py tap 100 200             finger 0 down and up
     touch.py swipe 100 200 0 -150    finger 0 from 100,200, by 0,-150
+    touch.py flick 100 400 0 -300    the same, in 0.1 s, and let go in motion
+    touch.py flick 100 400 0 -300 20 50
+                                     and the app stands still in the meantime,
+                                     from 20 ms after the start, for 50 ms
     touch.py cancel                  the compositor takes the touches over
     touch.py unplug, touch.py plug   the seat loses its touchscreen, gets it back
 
@@ -19,6 +24,8 @@ messages a compositor would send, but the compositor knows nothing of them:
 it does not focus a window that is touched, for example.
 
 With --no-frames it never sends `wl_touch.frame`, as gamescope before 3.17.1.
+With --count-events the time of an event is not a time, but how many there
+were before it, as in a gamescope that runs in a window.
 
 Points are logical pixels of the window. That is the first one, or the one
 that --window names: they count from 1 in the order they were opened, popups
@@ -27,6 +34,7 @@ included. A finger stays with the window it went down on.
 
 import argparse
 import os
+import signal
 import socket
 import struct
 import subprocess
@@ -41,6 +49,9 @@ TOUCH_CAPABILITY = 4
 # wl_touch events
 DOWN, UP, MOTION, FRAME, CANCEL = range(5)
 FRAME_INTERVAL = 1 / 60
+# How often a touchscreen says where a finger is, and how long a flick takes.
+FLICK_INTERVAL = 1 / 120
+FLICK_DURATION = 0.1
 
 
 def message(object_id, opcode, *args):
@@ -56,8 +67,11 @@ def fixed(value):
 class Client:
     """A connection of the app, and the one to the compositor behind it."""
 
-    def __init__(self, app, compositor, frames):
-        self.app, self.compositor, self.frames = app, compositor, frames
+    def __init__(self, app, compositor, options):
+        self.app, self.compositor = app, compositor
+        self.frames, self.count_events = options.frames, options.count_events
+        self.events = 0
+        (self.pid,) = struct.unpack_from("=i", app.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))
         # Held while something is written to the app.
         self.lock = threading.Lock()
         # The interfaces of the objects that matter here, by their id.
@@ -180,6 +194,9 @@ class Client:
     def command(self, command, args, window):
         """Does what one of the commands of this script says."""
         now = time.monotonic_ns() // 1_000_000
+        if self.count_events:
+            self.events += 1
+            now = self.events
         frame = [(FRAME,)] if self.frames else []
         if command in ("plug", "unplug"):
             self.plugged = command == "plug"
@@ -227,6 +244,33 @@ class Client:
             # the list ends up is known.
             time.sleep(0.2)
             self.command("up", [0], window)
+        elif command == "flick":
+            self.flick(window, *map(float, args))
+
+    def flick(self, window, x, y, dx, dy, stall_from=0, stall=0):
+        start = time.monotonic()
+        stops = start + stall_from / 1000
+        goes_on = stops + stall / 1000
+        stopped = False
+        self.command("down", [0, x, y], window)
+        try:
+            due = start
+            while (done := (time.monotonic() - start) / FLICK_DURATION) < 1:
+                # Where the finger is now, however late this is.
+                self.command("move", [0, x + dx * done, y + dy * done], window)
+                due += FLICK_INTERVAL
+                while (now := time.monotonic()) < due:
+                    if stall and not stopped and stops <= now < goes_on:
+                        os.kill(self.pid, signal.SIGSTOP)
+                        stopped = True
+                    elif stopped and now >= goes_on:
+                        os.kill(self.pid, signal.SIGCONT)
+                        stopped = False
+                    time.sleep(0.0005)
+        finally:
+            if stopped:
+                os.kill(self.pid, signal.SIGCONT)
+        self.command("up", [0], window)
 
 
 def socket_path(name):
@@ -238,12 +282,12 @@ def control_path():
     return socket_path(os.environ["WAYLAND_DISPLAY"] + "-touch")
 
 
-def accept_app(listener, frames, clients):
+def accept_app(listener, options, clients):
     while True:
         app, _ = listener.accept()
         compositor = socket.socket(socket.AF_UNIX)
         compositor.connect(socket_path(os.environ["WAYLAND_DISPLAY"]))
-        client = Client(app, compositor, frames)
+        client = Client(app, compositor, options)
         clients.append(client)
         client.start()
 
@@ -264,12 +308,12 @@ def accept_commands(listener, clients):
                 connection.sendall(f"{type(error).__name__}: {error}".encode())
 
 
-def run(command, frames):
+def run(command, options):
     clients = []
     with tempfile.TemporaryDirectory(prefix="flust-e2e-") as directory:
         app_path = os.path.join(directory, "wayland")
         for path, accept, args in (
-            (app_path, accept_app, (frames, clients)),
+            (app_path, accept_app, (options, clients)),
             (control_path(), accept_commands, (clients,)),
         ):
             listener = socket.socket(socket.AF_UNIX)
@@ -287,18 +331,19 @@ def main():
     args = sys.argv[1:]
     if args and args[0] == "run":
         parser = argparse.ArgumentParser(prog="touch.py run")
-        parser.add_argument("--no-frames", action="store_true")
+        parser.add_argument("--no-frames", dest="frames", action="store_false")
+        parser.add_argument("--count-events", action="store_true")
         parser.add_argument("command", nargs=argparse.REMAINDER)
         args = parser.parse_args(args[1:])
         command = args.command[1:] if args.command[:1] == ["--"] else args.command
-        sys.exit(run(command, not args.no_frames))
+        sys.exit(run(command, args))
 
     window = "1"
     if "--window" in args:
         at = args.index("--window")
         window = args[at + 1]
         del args[at : at + 2]
-    if not args or args[0] not in ("down", "move", "up", "tap", "swipe", "cancel", "plug", "unplug"):
+    if not args or args[0] not in ("down", "move", "up", "tap", "swipe", "flick", "cancel", "plug", "unplug"):
         sys.exit(__doc__)
     with socket.socket(socket.AF_UNIX) as control:
         control.connect(control_path())

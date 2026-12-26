@@ -134,6 +134,7 @@ class TouchProbe extends StatelessWidget {
                     return false;
                   },
                   child: ListView.builder(
+                    physics: const _PrintingScrollPhysics(),
                     itemExtent: 50,
                     itemCount: 100,
                     itemBuilder: (_, int i) => ColoredBox(
@@ -163,6 +164,27 @@ class TouchProbe extends StatelessWidget {
         ),
       ),
     );
+  }
+}
+
+/// Prints how fast a list goes on when the finger is up, in logical pixels
+/// per second.
+class _PrintingScrollPhysics extends ClampingScrollPhysics {
+  const _PrintingScrollPhysics({super.parent});
+
+  @override
+  _PrintingScrollPhysics applyTo(ScrollPhysics? ancestor) =>
+      _PrintingScrollPhysics(parent: buildParent(ancestor));
+
+  @override
+  Simulation? createBallisticSimulation(
+    ScrollMetrics position,
+    double velocity,
+  ) {
+    if (velocity != 0) {
+      print('probe: list let go at speed ${velocity.round()}');
+    }
+    return super.createBallisticSimulation(position, velocity);
   }
 }
 

@@ -59,6 +59,8 @@ SCENARIOS = [
     "plugin",
     "touch",
     "touch-no-frames",
+    "touch-flick",
+    "touch-flick-no-times",
     "gamepad",
     "gamepad-off",
     "gamepad-ignored",
@@ -80,7 +82,7 @@ PRIVATE_BUS = {"semantics", "windows-semantics"}
 # numbers fingers, and Flutter's own Linux embedder does not read game
 # controllers.
 FLUST_ONLY = {"semantics", "exit", "windows", "windows-startup", "windows-semantics", "startup-fullscreen", "plugin"}
-FLUST_ONLY |= {"touch", "touch-no-frames"}
+FLUST_ONLY |= {"touch", "touch-no-frames", "touch-flick", "touch-flick-no-times"}
 # These plug in a virtual game controller, for the whole machine.
 GAMEPAD = {"gamepad", "gamepad-off", "gamepad-ignored"}
 FLUST_ONLY |= GAMEPAD

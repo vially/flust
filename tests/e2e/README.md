@@ -195,7 +195,8 @@ With `PROBE_TOUCH=1` it shows a list in its left half, and an area for
 gestures in the right one. It prints what the engine sends it for touches,
 a line for each packet (`probe: touch add 0 at 10,20; down 0 at 10,20`,
 with the fingers counted from 0, in physical pixels), where the list is
-once it is still (`probe: list at N`), and the gestures (`probe: tapped by
+once it is still (`probe: list at N`), how fast it goes on when the finger is
+up (`probe: list let go at speed N`), and the gestures (`probe: tapped by
 touch`, `probe: scale N`). That is for the `touch` scenarios.
 
 With `PROBE_PLUGIN=1` its runner adds a plugin of its own
@@ -307,6 +308,7 @@ has a touchscreen, and sends it the events of one:
 tests/e2e/tools/touch.py tap 100 200              # in an `exec` step
 tests/e2e/tools/touch.py down 0 10 10 1 90 90     # two fingers in one frame
 tests/e2e/tools/touch.py --window 2 swipe 100 200 0 -150
+tests/e2e/tools/touch.py flick 100 400 0 -300 30 50   # the app stands still for 50 ms of it
 ```
 
 The app cannot tell the difference, but sway does not know about these
@@ -360,6 +362,8 @@ For the probe app:
 | `plugin` | A plugin of the app's own calls Dart from a thread |
 | `touch` | A touchscreen: a tap, a swipe that scrolls a list, a pinch with both fingers in one packet, a finger that leaves the window, touches the compositor cancels, and the touchscreen unplugged and back |
 | `touch-no-frames` | A compositor that never sends `wl_touch.frame`: each event arrives when it happens |
+| `touch-flick` | A list goes on with the speed of the finger, also when the app stood still for a part of the flick |
+| `touch-flick-no-times` | The same with a compositor that has no times for touches: about the speed, and never the wrong way |
 | `gamepad` | A controller plugged in while the app runs: its D-pad and stick move the focus, its buttons are keys, a held direction repeats, and what is held is released when the window loses the focus or the controller is unplugged |
 | `gamepad-off` | An app that has Flust leave controllers alone gets no keys from one |
 | `gamepad-ignored` | A controller that `SDL_GAMECONTROLLER_IGNORE_DEVICES` lists gives the app no keys |
