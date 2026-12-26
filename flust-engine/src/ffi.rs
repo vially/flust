@@ -1,10 +1,4 @@
-use std::{
-    ffi::CString,
-    mem,
-    path::Path,
-    ptr, slice,
-    time::{Duration, SystemTime, UNIX_EPOCH},
-};
+use std::{ffi::CString, mem, path::Path, ptr, slice, time::Duration};
 
 use dpi::{PhysicalPosition, PhysicalSize};
 use flust_engine_sys::{
@@ -173,8 +167,14 @@ pub struct FlutterPointerEvent {
 }
 
 impl FlutterPointerEvent {
+    /// `timestamp` is when it happened, on the clock of
+    /// [`FlutterEngine::get_current_time_duration`]. The framework computes
+    /// speeds from it.
+    ///
+    /// [`FlutterEngine::get_current_time_duration`]: crate::FlutterEngine::get_current_time_duration
     #[allow(clippy::too_many_arguments)]
     pub fn new(
+        timestamp: Duration,
         device: i32,
         phase: FlutterPointerPhase,
         (x, y): (f64, f64),
@@ -184,8 +184,6 @@ impl FlutterPointerEvent {
         buttons: FlutterPointerMouseButtons,
         view_id: FlutterViewId,
     ) -> Self {
-        let timestamp = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
-
         Self {
             timestamp,
             device,

@@ -7,6 +7,7 @@ use flust_engine::ffi::{
     FlutterPointerDeviceKind, FlutterPointerEvent, FlutterPointerMouseButtons, FlutterPointerPhase,
     FlutterPointerSignalKind, FlutterViewId,
 };
+use flust_engine::FlutterEngine;
 
 /// A finger, as the compositor names it. It may use the name again once the
 /// finger is up.
@@ -50,6 +51,7 @@ impl TouchEvent {
     pub(crate) fn to_pointer_event(self, scale_factor: f64) -> FlutterPointerEvent {
         let position = LogicalPosition::<f64>::from(self.position).to_physical::<f64>(scale_factor);
         FlutterPointerEvent::new(
+            FlutterEngine::get_current_time_duration(),
             self.device,
             self.phase,
             (position.x, position.y),

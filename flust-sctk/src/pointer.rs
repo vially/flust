@@ -5,7 +5,10 @@ use flust_engine::ffi::{
     FlutterPointerDeviceKind, FlutterPointerMouseButtons, FlutterPointerPhase,
     FlutterPointerSignalKind,
 };
-use flust_engine::ffi::{FlutterPointerEvent, FlutterViewId};
+use flust_engine::{
+    ffi::{FlutterPointerEvent, FlutterViewId},
+    FlutterEngine,
+};
 use smithay_client_toolkit::seat::pointer::{
     PointerEvent, PointerEventKind, BTN_BACK, BTN_EXTRA, BTN_FORWARD, BTN_LEFT, BTN_RIGHT, BTN_SIDE,
 };
@@ -66,9 +69,11 @@ impl TryFrom<SctkPointerEvent> for FlutterPointerEvent {
         let physical_position =
             LogicalPosition::<f64>::from(event.position).to_physical::<f64>(scale_factor);
         let (x, y) = (physical_position.x, physical_position.y);
+        let timestamp = FlutterEngine::get_current_time_duration();
 
         match event.kind {
             Enter { .. } => Ok(FlutterPointerEvent::new(
+                timestamp,
                 pointer.device,
                 FlutterPointerPhase::Add,
                 (x, y),
@@ -79,6 +84,7 @@ impl TryFrom<SctkPointerEvent> for FlutterPointerEvent {
                 view_id,
             )),
             Leave { .. } => Ok(FlutterPointerEvent::new(
+                timestamp,
                 pointer.device,
                 FlutterPointerPhase::Remove,
                 (x, y),
@@ -89,6 +95,7 @@ impl TryFrom<SctkPointerEvent> for FlutterPointerEvent {
                 view_id,
             )),
             Motion { .. } => Ok(FlutterPointerEvent::new(
+                timestamp,
                 pointer.device,
                 if pointer.pressed > 0 {
                     FlutterPointerPhase::Move
@@ -103,6 +110,7 @@ impl TryFrom<SctkPointerEvent> for FlutterPointerEvent {
                 view_id,
             )),
             Press { button, .. } => Ok(FlutterPointerEvent::new(
+                timestamp,
                 pointer.device,
                 FlutterPointerPhase::Down,
                 (x, y),
@@ -113,6 +121,7 @@ impl TryFrom<SctkPointerEvent> for FlutterPointerEvent {
                 view_id,
             )),
             Release { button, .. } => Ok(FlutterPointerEvent::new(
+                timestamp,
                 pointer.device,
                 FlutterPointerPhase::Up,
                 (x, y),
@@ -127,6 +136,7 @@ impl TryFrom<SctkPointerEvent> for FlutterPointerEvent {
                 vertical,
                 ..
             } => Ok(FlutterPointerEvent::new(
+                timestamp,
                 pointer.device,
                 if pointer.pressed > 0 {
                     FlutterPointerPhase::Move
