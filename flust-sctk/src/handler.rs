@@ -39,21 +39,26 @@ use flust_plugins::{
     textinput::TextInputHandler,
 };
 use smithay_client_toolkit::{
-    reexports::{calloop::LoopSignal, protocols::xdg::shell::client::xdg_toplevel::XdgToplevel},
+    reexports::{
+        calloop::{channel::Sender, LoopSignal},
+        protocols::xdg::shell::client::xdg_toplevel::XdgToplevel,
+    },
     seat::{
         keyboard::{KeyEvent, Keysym, Modifiers},
         pointer::{CursorIcon, PointerData, PointerDataExt, PointerThemeError, ThemedPointer},
     },
 };
-use smithay_clipboard::Clipboard;
 use thiserror::Error;
 use tracing::{info, trace, warn};
 use wayland_backend::client::ObjectId;
-use wayland_client::{protocol::wl_display::WlDisplay, Connection, Proxy};
+use wayland_client::{Connection, Proxy};
 
 use crate::keyboard::{SctkKeyEvent, SctkLogicalKey, SctkPhysicalKey};
 
-use crate::{egl::NonZeroU32PhysicalSize, frame_clock::FrameClock, window::SctkFlutterWindowInner};
+use crate::{
+    clipboard::ClipboardRequest, egl::NonZeroU32PhysicalSize, frame_clock::FrameClock,
+    window::SctkFlutterWindowInner,
+};
 
 const WINDOW_FRAMEBUFFER_ID: u32 = 0;
 
@@ -825,24 +830,30 @@ impl ExitHandler for SctkExitHandler {
     }
 }
 
-pub struct SctkPlatformHandler {
+pub(crate) struct SctkPlatformHandler {
     /// The startup window, if the application has one. The
     /// `flutter/platform` messages that are about a window name none: they
     /// are about this one. Windows created from Dart get their title from
     /// the windowing API.
     startup_xdg_toplevel: Option<XdgToplevel>,
-    clipboard: Clipboard,
+    /// Not handled here: that takes the application's state.
+    clipboard_requests: Sender<ClipboardRequest>,
 }
 
 impl SctkPlatformHandler {
-    /// # Safety
-    ///
-    /// `display` must be a valid `*mut wl_display` pointer, and it must remain
-    /// valid for as long as `Clipboard` object is alive.
-    pub unsafe fn new(display: WlDisplay, startup_xdg_toplevel: Option<XdgToplevel>) -> Self {
+    pub(crate) fn new(
+        startup_xdg_toplevel: Option<XdgToplevel>,
+        clipboard_requests: Sender<ClipboardRequest>,
+    ) -> Self {
         Self {
             startup_xdg_toplevel,
-            clipboard: Clipboard::new(display.id().as_ptr() as *mut _),
+            clipboard_requests,
+        }
+    }
+
+    fn request_clipboard(&self, request: ClipboardRequest) {
+        if self.clipboard_requests.send(request).is_err() {
+            warn!("the clipboard was used after the application ended");
         }
     }
 }
@@ -856,14 +867,11 @@ impl PlatformHandler for SctkPlatformHandler {
     }
 
     fn set_clipboard_data(&mut self, text: String, reply: Reply<Result<(), CopyError>>) {
-        // TODO: Is updating *both* clipboards a reasonable thing to do here?
-        self.clipboard.store(text.clone());
-        self.clipboard.store_primary(text);
-        reply(Ok(()));
+        self.request_clipboard(ClipboardRequest::Copy(text, reply));
     }
 
     fn get_clipboard_data(&mut self, _mime: &str, reply: Reply<Option<String>>) {
-        reply(self.clipboard.load().ok());
+        self.request_clipboard(ClipboardRequest::Paste(reply));
     }
 }
 

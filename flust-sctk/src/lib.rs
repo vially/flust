@@ -1,4 +1,5 @@
 pub mod application;
+mod clipboard;
 mod egl;
 mod event_time;
 mod fractional;

@@ -38,6 +38,7 @@ use flust_runner_api::{ApplicationAttributes, BackendConfigSctk};
 use parking_lot::{Mutex, RwLock};
 use smithay_client_toolkit::{
     compositor::{CompositorHandler, CompositorState, SurfaceData},
+    data_device_manager::DataDeviceManagerState,
     delegate_compositor, delegate_keyboard, delegate_output, delegate_pointer, delegate_registry,
     delegate_seat, delegate_shm,
     globals::GlobalData,
@@ -82,6 +83,7 @@ use wayland_client::{
 };
 
 use crate::{
+    clipboard::Clipboard,
     egl::new_wayland_render_context,
     fractional::FractionalScaleGlobals,
     frame_clock::FrameClock,
@@ -103,6 +105,7 @@ use crate::{
     windows::SctkWindows,
 };
 
+mod clipboard;
 #[cfg(feature = "gamepad")]
 mod gamepad;
 mod touch;
@@ -135,6 +138,7 @@ pub struct SctkApplicationState {
     plugins: Rc<RwLock<PluginRegistrar>>,
     mouse_cursor_handler: Arc<Mutex<SctkMouseCursorHandler>>,
     keyboard_handler: Arc<Mutex<SctkKeyboardHandler>>,
+    clipboard: Clipboard,
     accessibility: Accessibility,
     frame_clock: FrameClock,
     async_scheduler: Scheduler<SctkAsyncResult>,
@@ -260,14 +264,24 @@ impl SctkApplication {
         };
 
         let noop_isolate_cb = || trace!("[isolate-plugin] isolate has been created");
-        let platform_handler = unsafe {
-            SctkPlatformHandler::new(
-                conn.display(),
-                startup_window
-                    .as_ref()
-                    .and_then(|window| window.xdg_toplevel()),
-            )
-        };
+        // Optional: nothing can be copied or pasted without it.
+        let data_device_manager = DataDeviceManagerState::bind(&globals, &qh).ok();
+        let clipboard = Clipboard::new(data_device_manager, qh.clone(), event_loop.handle());
+        let (clipboard_requests, clipboard_request_source) = calloop::channel::channel();
+        event_loop
+            .handle()
+            .insert_source(clipboard_request_source, |event, _, state| {
+                if let calloop::channel::Event::Msg(request) = event {
+                    state.clipboard.handle(request);
+                }
+            })
+            .map_err(|err| err.error)?;
+        let platform_handler = SctkPlatformHandler::new(
+            startup_window
+                .as_ref()
+                .and_then(|window| window.xdg_toplevel()),
+            clipboard_requests,
+        );
         let platform_handler = Arc::new(Mutex::new(platform_handler));
         let mouse_cursor_handler = Arc::new(Mutex::new(SctkMouseCursorHandler::new(conn.clone())));
         let text_input_handler = Arc::new(Mutex::new(SctkTextInputHandler::new()));
@@ -347,6 +361,7 @@ impl SctkApplication {
             plugins: Rc::new(RwLock::new(plugins)),
             mouse_cursor_handler,
             keyboard_handler,
+            clipboard,
             accessibility,
             frame_clock,
             async_scheduler,
@@ -462,10 +477,18 @@ impl SctkApplicationState {
             .is_some_and(|window| self.windows.is_blocked(window.view_id()))
     }
 
+    /// The seat that `keyboard` is of.
+    fn seat_of_keyboard(&self, keyboard: &WlKeyboard) -> Option<WlSeat> {
+        self.seat_state
+            .seats()
+            .find(|seat| self.keyboards.get(&seat.id()) == Some(keyboard))
+    }
+
     /// Remembers the user's input on `seat`, for the grab of a popup it
-    /// opens.
-    fn user_input(&self, seat: Option<WlSeat>, serial: u32) {
+    /// opens, and for what it copies.
+    fn user_input(&mut self, seat: Option<WlSeat>, serial: u32) {
         if let Some(seat) = seat {
+            self.clipboard.user_input(&seat, serial);
             self.windows.set_last_input(seat, serial);
         }
     }
@@ -914,12 +937,15 @@ impl KeyboardHandler for SctkApplicationState {
         &mut self,
         _conn: &Connection,
         _qh: &QueueHandle<Self>,
-        _keyboard: &WlKeyboard,
+        keyboard: &WlKeyboard,
         surface: &WlSurface,
-        _serial: u32,
+        serial: u32,
         raw: &[u32],
         keysyms: &[Keysym],
     ) {
+        if let Some(seat) = self.seat_of_keyboard(keyboard) {
+            self.clipboard.focus_gained(&seat, serial);
+        }
         // Key events name no view: they go to the view that has focus.
         self.keyboard_focus = Some(surface.id());
         #[cfg(feature = "gamepad")]
@@ -940,10 +966,13 @@ impl KeyboardHandler for SctkApplicationState {
         &mut self,
         _conn: &Connection,
         _qh: &QueueHandle<Self>,
-        _keyboard: &WlKeyboard,
+        keyboard: &WlKeyboard,
         surface: &WlSurface,
         _serial: u32,
     ) {
+        if let Some(seat) = self.seat_of_keyboard(keyboard) {
+            self.clipboard.focus_lost(&seat);
+        }
         if self.keyboard_focus == Some(surface.id()) {
             self.keyboard_focus = None;
         }
@@ -964,10 +993,7 @@ impl KeyboardHandler for SctkApplicationState {
         serial: u32,
         event: KeyEvent,
     ) {
-        let seat = self
-            .seat_state
-            .seats()
-            .find(|seat| self.keyboards.get(&seat.id()) == Some(keyboard));
+        let seat = self.seat_of_keyboard(keyboard);
         self.user_input(seat, serial);
         trace!(
             "key pressed: {}",
@@ -1045,11 +1071,14 @@ impl KeyboardHandler for SctkApplicationState {
         &mut self,
         _conn: &Connection,
         _qh: &QueueHandle<Self>,
-        _keyboard: &WlKeyboard,
-        _serial: u32,
+        keyboard: &WlKeyboard,
+        serial: u32,
         modifiers: Modifiers,
         _layout: u32,
     ) {
+        if let Some(seat) = self.seat_of_keyboard(keyboard) {
+            self.clipboard.user_input(&seat, serial);
+        }
         self.modifiers = modifiers;
     }
 }
@@ -1066,6 +1095,7 @@ impl SeatHandler for SctkApplicationState {
     fn remove_seat(&mut self, _conn: &Connection, _qh: &QueueHandle<Self>, seat: WlSeat) {
         // Its capabilities are not removed first.
         self.remove_touchscreen(&seat);
+        self.clipboard.remove_seat(&seat);
     }
 
     fn new_capability(
@@ -1075,6 +1105,8 @@ impl SeatHandler for SctkApplicationState {
         seat: WlSeat,
         capability: Capability,
     ) {
+        self.clipboard.add_seat(&seat);
+
         if capability == Capability::Pointer {
             let surface = self.windows.shell.compositor_state.create_surface(qh);
             let themed_pointer = self
@@ -1130,6 +1162,7 @@ impl SeatHandler for SctkApplicationState {
                 }),
             ) {
                 self.keyboards.insert(seat.id(), keyboard);
+                self.clipboard.set_has_keyboard(&seat, true);
             } else {
                 error!("Failed to get keyboard");
                 self.keyboards.remove(&seat.id());
@@ -1158,6 +1191,7 @@ impl SeatHandler for SctkApplicationState {
 
         if capability == Capability::Keyboard {
             self.keyboards.remove(&seat.id());
+            self.clipboard.set_has_keyboard(&seat, false);
         }
 
         if capability == Capability::Touch {
