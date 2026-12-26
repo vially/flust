@@ -67,7 +67,8 @@ That setting is kept: it stays on, for every application, until it is set to `fa
 - **Lines of a text field are its paragraphs.** Where a long line is wrapped on screen is not known either, so moving by line moves to the next line break.
 - **Parts of a string in another language** (`AttributedString` with a `LocaleStringAttribute`), and parts to be spelled out, are read like the rest of it.
 - **One window.** A Flust app has one view today. The accessibility code keeps its state per view, but has not been used with more than one.
-- **Not tried with a screen reader yet.** `tests/e2e/scenarios/semantics.yaml` checks a heading, a button, a checkbox, a text field, a group, text that can be tapped, an announcement and the on and off switching through AT-SPI. The rest is covered by unit tests. Nobody has listened to any of it.
+- **Orca's structural navigation finds nothing.** Its list of clickable objects and its commands for the next heading, button and so on need an interface of AT-SPI (`Collection`) that AccessKit does not implement. Orca's object navigation works: it goes from one widget to the next, also to text that does not take the focus, and can activate it.
+- **Little of it has been listened to.** With Orca 51.2, somebody has listened to groups with text, to moving the focus in and out of them, and to text that can be tapped. Orca speaks the name of a group once on the way in. `tests/e2e/scenarios/semantics.yaml` checks a heading, a button, a checkbox, a text field, a group, text that can be tapped, an announcement and the on and off switching through AT-SPI. The rest is only covered by unit tests.
 
 ## A note on the engine
 
