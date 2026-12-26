@@ -63,6 +63,11 @@ pub enum KeyActionType {
     Keyup,
 }
 
+#[derive(Deserialize)]
+struct KeyActionAnswer {
+    handled: bool,
+}
+
 impl KeyEventPlugin {
     fn with_channel<F>(&self, f: F)
     where
@@ -76,6 +81,21 @@ impl KeyEventPlugin {
     pub fn key_action(&self, action: KeyAction) {
         self.with_channel(|channel| {
             channel.send(action);
+        });
+    }
+
+    /// As [`Self::key_action`], and calls `on_answer`, on the platform thread,
+    /// with whether the framework has handled the key. That does not happen if
+    /// the framework does not answer.
+    pub fn key_action_with_answer(
+        &self,
+        action: KeyAction,
+        on_answer: impl FnOnce(bool) + Send + 'static,
+    ) {
+        self.with_channel(|channel| {
+            channel.send_with_result(action, |answer: Option<KeyActionAnswer>| {
+                on_answer(answer.is_some_and(|answer| answer.handled));
+            });
         });
     }
 }
