@@ -799,8 +799,16 @@ impl FlutterEngine {
             panic!("Not on platform thread");
         }
 
+        let message: flust_engine_sys::FlutterPlatformMessage = message.into();
         unsafe {
-            flust_engine_sys::FlutterEngineSendPlatformMessage(self.engine_ptr(), &message.into());
+            flust_engine_sys::FlutterEngineSendPlatformMessage(self.engine_ptr(), &message);
+            // The engine has taken the callback out of it.
+            if !message.response_handle.is_null() {
+                flust_engine_sys::FlutterPlatformMessageReleaseResponseHandle(
+                    self.engine_ptr(),
+                    message.response_handle.cast_mut(),
+                );
+            }
         }
     }
 
