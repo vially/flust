@@ -115,8 +115,12 @@ impl MessageChannel {
             let buf = codec.encode_message(&to_value(value).unwrap());
 
             let handle = PlatformMessageResponseHandle::new(engine.clone(), move |data| {
-                let resp = codec.decode_message(data);
-                let val = resp.unwrap();
+                // Without data, the message is null: that is the answer if
+                // Dart has no handler for the channel.
+                let val = match data.is_empty() {
+                    true => Value::Null,
+                    false => codec.decode_message(data).unwrap(),
+                };
                 callback(from_value_owned(&val).unwrap());
             });
 

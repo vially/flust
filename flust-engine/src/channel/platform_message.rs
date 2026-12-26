@@ -44,7 +44,11 @@ unsafe extern "C" fn response_handle_callback(
     user_data: *mut c_void,
 ) {
     trace!("response_handle_callback");
-    let message = std::slice::from_raw_parts(data, size);
+    // An empty response has no data at all.
+    let message = match data.is_null() {
+        true => &[],
+        false => std::slice::from_raw_parts(data, size),
+    };
 
     let user_data = user_data as *mut ResponseType;
     let user_data = Box::from_raw(user_data);
