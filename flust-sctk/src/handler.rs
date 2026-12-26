@@ -35,7 +35,7 @@ use flust_plugins::{
     accessibility::{AccessibilityHandler, Announcement, Assertiveness},
     keyboard::{KeyboardStateError, KeyboardStateHandler},
     mousecursor::{MouseCursorError, MouseCursorHandler, SystemMouseCursor},
-    platform::{AppSwitcherDescription, ExitHandler, MimeError, PlatformHandler},
+    platform::{AppSwitcherDescription, CopyError, ExitHandler, PlatformHandler, Reply},
     textinput::TextInputHandler,
 };
 use smithay_client_toolkit::{
@@ -855,14 +855,15 @@ impl PlatformHandler for SctkPlatformHandler {
         }
     }
 
-    fn set_clipboard_data(&mut self, text: String) {
+    fn set_clipboard_data(&mut self, text: String, reply: Reply<Result<(), CopyError>>) {
         // TODO: Is updating *both* clipboards a reasonable thing to do here?
         self.clipboard.store(text.clone());
         self.clipboard.store_primary(text);
+        reply(Ok(()));
     }
 
-    fn get_clipboard_data(&mut self, _mime: &str) -> Result<String, MimeError> {
-        self.clipboard.load().map_err(|_| MimeError {})
+    fn get_clipboard_data(&mut self, _mime: &str, reply: Reply<Option<String>>) {
+        reply(self.clipboard.load().ok());
     }
 }
 

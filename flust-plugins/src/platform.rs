@@ -29,23 +29,31 @@ use tracing::{debug, warn};
 pub const PLUGIN_NAME: &str = module_path!();
 pub const CHANNEL_NAME: &str = "flutter/platform";
 
+/// The text was not copied. Says why, for the developer of the app.
 #[derive(Debug)]
-pub struct MimeError;
+pub struct CopyError(pub String);
 
-impl std::fmt::Display for MimeError {
+impl std::fmt::Display for CopyError {
     fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
-        write!(f, "Mime error")
+        write!(f, "{}", self.0)
     }
 }
 
-impl std::error::Error for MimeError {}
+impl std::error::Error for CopyError {}
+
+/// Answers a call of Dart's. It can be kept, and called once the answer is
+/// known.
+pub type Reply<T> = Box<dyn FnOnce(T) + Send>;
 
 pub trait PlatformHandler {
     fn set_application_switcher_description(&mut self, description: AppSwitcherDescription);
 
-    fn set_clipboard_data(&mut self, text: String);
+    /// Copies `text`. The reply is `Ok` only if the text is in the clipboard.
+    fn set_clipboard_data(&mut self, text: String, reply: Reply<Result<(), CopyError>>);
 
-    fn get_clipboard_data(&mut self, mime: &str) -> Result<String, MimeError>;
+    /// Reads the text in the clipboard. The reply is `None` if there is none,
+    /// or it could not be read, as `Clipboard.getData` has it.
+    fn get_clipboard_data(&mut self, mime: &str, reply: Reply<Option<String>>);
 }
 
 /// Ends the application, for the exit protocol of [`PlatformPlugin`].
@@ -243,18 +251,24 @@ impl MethodCallHandler for Handler {
                 if let Value::Map(v) = &call.args() {
                     if let Some(Value::String(text)) = &v.get("text") {
                         let text = text.clone();
-                        self.handler.lock().set_clipboard_data(text);
-                        return call.success_empty();
+                        let reply = Box::new(move |result| match result {
+                            Ok(()) => call.success_empty(),
+                            Err(CopyError(message)) => {
+                                call.error("copy-failed", message, Value::Null)
+                            }
+                        });
+                        return self.handler.lock().set_clipboard_data(text, reply);
                     }
                 }
                 call.error("unknown-data", "Unknown data type", Value::Null)
             }
             "Clipboard.getData" => {
                 if let Value::String(mime) = call.raw_args() {
-                    match self.handler.lock().get_clipboard_data(mime) {
-                        Ok(text) => call.success(ClipboardData { text }),
-                        Err(_) => call.error("unknown-data", "Unknown data type", Value::Null),
-                    }
+                    let mime = mime.clone();
+                    let reply = Box::new(move |text: Option<String>| {
+                        call.success(text.map(|text| ClipboardData { text }))
+                    });
+                    self.handler.lock().get_clipboard_data(&mime, reply);
                 } else {
                     call.error("unknown-data", "Unknown data type", Value::Null)
                 }
