@@ -30,6 +30,13 @@ pub(super) struct TouchscreenData {
 }
 
 impl SctkApplicationState {
+    /// To be called when the app has nothing left to do before the compositor
+    /// sends more.
+    pub(super) fn wait_for_touches(&self) {
+        let now = FlutterEngine::get_current_time_duration();
+        self.windows.touches().set_waiting_since(now);
+    }
+
     /// Sends the engine the touches that came in. To be called when
     /// everything that the compositor has sent so far is handled.
     pub(super) fn send_touches(&self) {
@@ -116,9 +123,8 @@ impl Dispatch<WlTouch, TouchscreenData> for SctkApplicationState {
             id,
         };
 
-        let time = |time| {
-            event_time::from_compositor(time, FlutterEngine::get_current_time_duration())
-        };
+        let time =
+            |time| event_time::from_compositor(time, FlutterEngine::get_current_time_duration());
 
         match event {
             wl_touch::Event::Down {
@@ -136,7 +142,11 @@ impl Dispatch<WlTouch, TouchscreenData> for SctkApplicationState {
                 let mut touches = state.windows.touches();
                 touches.motion(finger(id), (x, y), time(at));
             }
-            wl_touch::Event::Up { serial, time: at, id } => {
+            wl_touch::Event::Up {
+                serial,
+                time: at,
+                id,
+            } => {
                 state.user_input(Some(data.seat.clone()), serial);
                 state.windows.touches().up(finger(id), time(at));
             }

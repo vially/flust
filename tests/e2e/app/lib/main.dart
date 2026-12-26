@@ -34,7 +34,9 @@
 //   key events, for the tests of game controllers. With
 //   `PROBE_GAMEPAD=off`, the runner has Flust leave controllers alone.
 // - `PROBE_TOUCH=1`: show a list and an area for gestures instead, and print
-//   what fingers do, for the tests of touchscreens.
+//   what fingers do, for the tests of touchscreens. With
+//   `PROBE_TOUCH_STALL=100`, the app is busy for 100 ms late in each swipe,
+//   from the tenth move of a finger on.
 // - `PROBE_PLUGIN=1`: have the runner's own plugin call this app from a
 //   thread, and print the calls.
 import 'dart:async';
@@ -96,6 +98,10 @@ void _printTouches() {
   final ui.PlatformDispatcher dispatcher =
       WidgetsFlutterBinding.ensureInitialized().platformDispatcher;
   final ui.PointerDataPacketCallback? handle = dispatcher.onPointerDataPacket;
+  final int stall = int.parse(
+    Platform.environment['PROBE_TOUCH_STALL'] ?? '0',
+  );
+  int moves = 0;
   dispatcher.onPointerDataPacket = (ui.PointerDataPacket packet) {
     final List<String> touches = <String>[
       for (final ui.PointerData data in packet.data)
@@ -108,6 +114,14 @@ void _printTouches() {
       print('probe: touch ${touches.join('; ')}');
     }
     handle?.call(packet);
+
+    for (final ui.PointerData data in packet.data) {
+      if (data.change == ui.PointerChange.down) {
+        moves = 0;
+      } else if (data.change == ui.PointerChange.move && ++moves == 10) {
+        sleep(Duration(milliseconds: stall));
+      }
+    }
   };
 }
 

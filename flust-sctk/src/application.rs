@@ -397,6 +397,7 @@ impl SctkApplication {
                 .min()
                 .map(|deadline| deadline.saturating_duration_since(Instant::now()));
 
+            self.state.wait_for_touches();
             self.event_loop.dispatch(timeout, &mut self.state)?;
             self.state.send_touches();
         }

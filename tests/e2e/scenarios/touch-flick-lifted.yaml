@@ -1,0 +1,41 @@
+# As touch-flick-no-times.yaml, but the finger is up long before the app goes
+# on. When it was let go is a guess too, and it must not look as if the finger
+# had come to rest before: the list would stop.
+app:
+  command: python3 ../../../../../tools/touch.py run --no-frames --count-events ./flust-e2e-probe
+  cwd: ../app/build/flust/debug/bundle
+  env:
+    RUST_LOG: info
+    LD_LIBRARY_PATH: lib
+    PROBE_TOUCH: "1"
+    PROBE_TOUCH_STALL: "120"
+
+session:
+  output:
+    size: 1280x800
+  window:
+    size: 624x464
+    position: [108, 108]
+
+steps:
+  - wait: stable
+
+  - exec: python3 ../tools/touch.py flick 100 400 0 -300
+  - sleep: 400ms
+  - exec: python3 ../tools/touch.py flick 100 100 0 300
+  - sleep: 400ms
+
+  - exec: python3 ../tools/touch.py flick 100 400 0 -300
+  - sleep: 400ms
+  - exec: python3 ../tools/touch.py flick 100 100 0 300
+  - sleep: 400ms
+
+  - exec: python3 ../tools/touch.py flick 100 400 0 -300
+  - sleep: 400ms
+  - exec: python3 ../tools/touch.py flick 100 100 0 300
+  - sleep: 400ms
+  - assert_running
+
+analyze:
+  - run: python3 ../analyzers/app_log.py
+  - run: python3 ../analyzers/flicks.py --count 6 --speed 3000 --tolerance 50

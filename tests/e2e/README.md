@@ -197,7 +197,8 @@ a line for each packet (`probe: touch add 0 at 10,20; down 0 at 10,20`,
 with the fingers counted from 0, in physical pixels), where the list is
 once it is still (`probe: list at N`), how fast it goes on when the finger is
 up (`probe: list let go at speed N`), and the gestures (`probe: tapped by
-touch`, `probe: scale N`). That is for the `touch` scenarios.
+touch`, `probe: scale N`). With `PROBE_TOUCH_STALL=100` it is busy for 100 ms
+from the tenth move of a finger on. That is for the `touch` scenarios.
 
 With `PROBE_PLUGIN=1` its runner adds a plugin of its own
 (`app/src/plugin.rs`), which calls Dart from a thread three times. It
@@ -364,6 +365,7 @@ For the probe app:
 | `touch-no-frames` | A compositor that never sends `wl_touch.frame`: each event arrives when it happens |
 | `touch-flick` | A list goes on with the speed of the finger, also when the app stood still for a part of the flick |
 | `touch-flick-no-times` | The same with a compositor that has no times for touches: about the speed, and never the wrong way |
+| `touch-flick-lifted` | The same, with the finger up long before the app goes on: the list does not stop |
 | `gamepad` | A controller plugged in while the app runs: its D-pad and stick move the focus, its buttons are keys, a held direction repeats, and what is held is released when the window loses the focus or the controller is unplugged |
 | `gamepad-off` | An app that has Flust leave controllers alone gets no keys from one |
 | `gamepad-ignored` | A controller that `SDL_GAMECONTROLLER_IGNORE_DEVICES` lists gives the app no keys |
