@@ -1,5 +1,6 @@
 pub mod application;
 mod egl;
+mod event_time;
 mod fractional;
 mod frame_clock;
 #[cfg(feature = "gamepad")]

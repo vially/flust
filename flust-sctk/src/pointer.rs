@@ -14,6 +14,8 @@ use smithay_client_toolkit::seat::pointer::{
 };
 use thiserror::Error;
 
+use crate::event_time;
+
 #[derive(Copy, Clone, Debug)]
 pub(crate) struct Pointer {
     pub(crate) device: i32,
@@ -69,7 +71,15 @@ impl TryFrom<SctkPointerEvent> for FlutterPointerEvent {
         let physical_position =
             LogicalPosition::<f64>::from(event.position).to_physical::<f64>(scale_factor);
         let (x, y) = (physical_position.x, physical_position.y);
-        let timestamp = FlutterEngine::get_current_time_duration();
+        let now = FlutterEngine::get_current_time_duration();
+        let timestamp = match event.kind {
+            // Wayland has no time for them.
+            Enter { .. } | Leave { .. } => None,
+            Motion { time } | Press { time, .. } | Release { time, .. } | Axis { time, .. } => {
+                event_time::from_compositor(time, now)
+            }
+        }
+        .unwrap_or(now);
 
         match event.kind {
             Enter { .. } => Ok(FlutterPointerEvent::new(
