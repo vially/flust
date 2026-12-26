@@ -4,10 +4,13 @@
 //! SCTK's `TouchHandler` is not used. It holds events back until
 //! `wl_touch.frame`, or until no finger is left, and not every compositor
 //! sends that event: gamescope does not before 3.17.1. A swipe would then
-//! arrive all at once, when it is over. Here, a frame sends the events before
-//! it, and those that no frame came for are sent once everything that the
-//! compositor has sent so far is handled: see `SctkApplicationState::poll`.
+//! arrive all at once, when it is over. Here, events are sent once everything
+//! that the compositor has sent so far is handled, and nothing depends on
+//! frames.
 
+use std::time::Duration;
+
+use flust_engine::FlutterEngine;
 use tracing::{debug, trace};
 use wayland_client::{
     protocol::{
@@ -19,7 +22,7 @@ use wayland_client::{
 };
 
 use super::SctkApplicationState;
-use crate::{touch::FingerId, window::SctkViewState};
+use crate::{event_time, touch::FingerId, window::SctkViewState};
 
 /// User data of a `wl_touch`.
 pub(super) struct TouchscreenData {
@@ -27,6 +30,15 @@ pub(super) struct TouchscreenData {
 }
 
 impl SctkApplicationState {
+    /// Sends the engine the touches that came in. To be called when
+    /// everything that the compositor has sent so far is handled.
+    pub(super) fn send_touches(&self) {
+        // Before Dart gets to run: what happens meanwhile is read later.
+        let now = FlutterEngine::get_current_time_duration();
+        self.windows.send_touches();
+        self.windows.touches().set_read_until(now);
+    }
+
     pub(super) fn add_touchscreen(&mut self, qh: &QueueHandle<Self>, seat: WlSeat) {
         debug!("[{}] new touchscreen", seat.id());
         let touchscreen = seat.get_touch(qh, TouchscreenData { seat: seat.clone() });
@@ -41,7 +53,6 @@ impl SctkApplicationState {
         };
         debug!("[{}] touchscreen removed", seat.id());
         self.windows.touches().cancel(id_of(&touchscreen));
-        self.windows.send_touches();
         if touchscreen.version() >= wl_touch::REQ_RELEASE_SINCE {
             touchscreen.release();
         }
@@ -49,7 +60,13 @@ impl SctkApplicationState {
 
     /// A finger went down. If the window does not take it, nothing that the
     /// finger does later is for it either.
-    fn touch_down(&mut self, finger: FingerId, surface: &WlSurface, position: (f64, f64)) {
+    fn touch_down(
+        &mut self,
+        finger: FingerId,
+        surface: &WlSurface,
+        position: (f64, f64),
+        time: Option<Duration>,
+    ) {
         let Some(window) = self.find_window_by_surface_id(surface.id()) else {
             debug!(
                 "[{}] ignoring touch on unknown flutter window",
@@ -75,7 +92,7 @@ impl SctkApplicationState {
 
         self.windows
             .touches()
-            .down(finger, window.view_id(), position);
+            .down(finger, window.view_id(), position, time);
     }
 }
 
@@ -99,31 +116,36 @@ impl Dispatch<WlTouch, TouchscreenData> for SctkApplicationState {
             id,
         };
 
+        let time = |time| {
+            event_time::from_compositor(time, FlutterEngine::get_current_time_duration())
+        };
+
         match event {
             wl_touch::Event::Down {
                 serial,
+                time: at,
                 surface,
                 id,
                 x,
                 y,
-                ..
             } => {
                 state.user_input(Some(data.seat.clone()), serial);
-                state.touch_down(finger(id), &surface, (x, y));
+                state.touch_down(finger(id), &surface, (x, y), time(at));
             }
-            wl_touch::Event::Motion { id, x, y, .. } => {
-                state.windows.touches().motion(finger(id), (x, y));
+            wl_touch::Event::Motion { time: at, id, x, y } => {
+                let mut touches = state.windows.touches();
+                touches.motion(finger(id), (x, y), time(at));
             }
-            wl_touch::Event::Up { serial, id, .. } => {
+            wl_touch::Event::Up { serial, time: at, id } => {
                 state.user_input(Some(data.seat.clone()), serial);
-                state.windows.touches().up(finger(id));
+                state.windows.touches().up(finger(id), time(at));
             }
-            wl_touch::Event::Frame => state.windows.send_touches(),
+            // See above.
+            wl_touch::Event::Frame => {}
             // The compositor took over, for example for a gesture of its
             // own. This is for all fingers, and no frame follows.
             wl_touch::Event::Cancel => {
                 state.windows.touches().cancel(id_of(touchscreen));
-                state.windows.send_touches();
             }
             // Flutter's embedder API has nothing for them.
             wl_touch::Event::Shape { .. } | wl_touch::Event::Orientation { .. } => {}

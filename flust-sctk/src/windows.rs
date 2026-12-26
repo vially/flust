@@ -6,7 +6,7 @@ use std::{
 use flust_accessibility::Accessibility;
 use flust_engine::{
     ffi::{FlutterOpenGLTargetType, FlutterViewId, IMPLICIT_VIEW_ID},
-    FlutterEngineWeakRef, ViewError,
+    FlutterEngine, FlutterEngineWeakRef, ViewError,
 };
 use smithay_client_toolkit::reexports::calloop::LoopSignal;
 use thiserror::Error;
@@ -295,17 +295,20 @@ impl SctkWindows {
     pub(crate) fn send_touches(&self) {
         // Taken out first: Dart runs while they are sent, and may destroy a
         // window, which ends its touches.
-        let events = self.touches().take_events();
-        if events.is_empty() {
+        let now = FlutterEngine::get_current_time_duration();
+        let steps = self.touches().take_steps(now);
+        if steps.is_empty() {
             return;
         }
         let Some(engine) = self.engine.upgrade() else {
             return;
         };
-        engine.send_pointer_events(events.into_iter().filter_map(|event| {
-            let window = self.get(event.view_id)?;
-            Some(event.to_pointer_event(window.scale_factor()))
-        }));
+        for (time, events) in steps {
+            engine.send_pointer_events(events.into_iter().filter_map(|event| {
+                let window = self.get(event.view_id)?;
+                Some(event.to_pointer_event(time, window.scale_factor()))
+            }));
+        }
     }
 
     /// The seat and serial of the user's last press, touch or key, for a

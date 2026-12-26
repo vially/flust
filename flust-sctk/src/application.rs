@@ -398,6 +398,7 @@ impl SctkApplication {
                 .map(|deadline| deadline.saturating_duration_since(Instant::now()));
 
             self.event_loop.dispatch(timeout, &mut self.state)?;
+            self.state.send_touches();
         }
 
         // Stops the engine's threads before the window they draw to, and
@@ -490,9 +491,6 @@ impl SctkApplicationState {
         if !self.is_engine_running() {
             return None;
         }
-
-        // What no `wl_touch.frame` came for: see `application/touch.rs`.
-        self.windows.send_touches();
 
         let frame_interval = self.get_frame_interval_in_nanos();
         let now = unsafe { FlutterEngineGetCurrentTime() };
