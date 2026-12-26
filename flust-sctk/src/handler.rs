@@ -873,6 +873,10 @@ impl PlatformHandler for SctkPlatformHandler {
     fn get_clipboard_data(&mut self, _mime: &str, reply: Reply<Option<String>>) {
         self.request_clipboard(ClipboardRequest::Paste(reply));
     }
+
+    fn clipboard_has_strings(&mut self, reply: Reply<bool>) {
+        self.request_clipboard(ClipboardRequest::HasText(reply));
+    }
 }
 
 pub struct SctkMouseCursorHandler {

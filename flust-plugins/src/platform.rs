@@ -54,6 +54,9 @@ pub trait PlatformHandler {
     /// Reads the text in the clipboard. The reply is `None` if there is none,
     /// or it could not be read, as `Clipboard.getData` has it.
     fn get_clipboard_data(&mut self, mime: &str, reply: Reply<Option<String>>);
+
+    /// Whether there is text in the clipboard, without reading it.
+    fn clipboard_has_strings(&mut self, reply: Reply<bool>);
 }
 
 /// Ends the application, for the exit protocol of [`PlatformPlugin`].
@@ -272,6 +275,10 @@ impl MethodCallHandler for Handler {
                 } else {
                     call.error("unknown-data", "Unknown data type", Value::Null)
                 }
+            }
+            "Clipboard.hasStrings" => {
+                let reply = Box::new(move |value| call.success(HashMap::from([("value", value)])));
+                self.handler.lock().clipboard_has_strings(reply);
             }
             "System.exitApplication" => self.exit_application(call),
             "System.initializationComplete" => {

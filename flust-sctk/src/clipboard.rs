@@ -66,6 +66,7 @@ const CHUNK_SIZE: usize = 4096;
 pub(crate) enum ClipboardRequest {
     Copy(String, Reply<Result<(), CopyError>>),
     Paste(Reply<Option<String>>),
+    HasText(Reply<bool>),
 }
 
 #[derive(Debug, Error, PartialEq)]
@@ -184,6 +185,7 @@ impl Clipboard {
         match request {
             ClipboardRequest::Copy(text, reply) => self.copy(text, reply),
             ClipboardRequest::Paste(reply) => self.paste(reply),
+            ClipboardRequest::HasText(reply) => reply(self.text_offer().is_some()),
         }
     }
 
