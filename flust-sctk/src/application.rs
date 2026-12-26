@@ -3,7 +3,7 @@ use std::{
     fmt::Debug,
     process::ExitCode,
     rc::Rc,
-    sync::Arc,
+    sync::{mpsc, Arc},
     time::{Duration, Instant},
 };
 
@@ -66,7 +66,7 @@ use smithay_client_toolkit::{
     shm::{Shm, ShmHandler},
 };
 use thiserror::Error;
-use tracing::{debug, error, trace};
+use tracing::{debug, error, trace, warn};
 use wayland_backend::client::ObjectId;
 use wayland_client::{
     delegate_dispatch,
@@ -93,6 +93,7 @@ use crate::{
         SctkPlatformHandler, SctkPlatformTaskHandler, SctkTextInputHandler, SctkVsyncHandler,
         FRAME_INTERVAL_60_HZ_IN_NANOS,
     },
+    key_queue::{KeyQueue, Step},
     keyboard::{SctkFlutterStringExt, SctkKeyEvent},
     output::SctkOutput,
     settings::read_and_monitor_desktop_settings,
@@ -114,6 +115,9 @@ pub struct SctkApplication {
     event_loop: EventLoop<'static, SctkApplicationState>,
     state: SctkApplicationState,
 }
+
+/// Something to do once the keys before it are done.
+type AfterKeys = Box<dyn FnOnce(&mut SctkApplicationState)>;
 
 pub struct SctkApplicationState {
     loop_handle: LoopHandle<'static, SctkApplicationState>,
@@ -148,6 +152,11 @@ pub struct SctkApplicationState {
     /// The keys pressed while the window with the keyboard focus took no
     /// input: their release is not sent either.
     blocked_keys: HashSet<u32>,
+    keys: KeyQueue<(FlutterKeyEvent, KeyAction), SctkKeyEvent, AfterKeys>,
+    /// The app's answers to key events: the id of the event, and whether the
+    /// app has handled it.
+    key_answers: mpsc::Receiver<(u64, bool)>,
+    key_answer_sender: mpsc::Sender<(u64, bool)>,
     #[cfg(feature = "gamepad")]
     gamepad: gamepad::GamepadInput,
 }
@@ -345,6 +354,7 @@ impl SctkApplication {
         ));
         register_application(engine.engine_id(), &windows);
 
+        let (key_answer_sender, key_answers) = mpsc::channel();
         let state = SctkApplicationState {
             loop_handle: event_loop.handle(),
             exit_code,
@@ -368,6 +378,9 @@ impl SctkApplication {
             modifiers: Modifiers::default(),
             keyboard_focus: None,
             blocked_keys: HashSet::new(),
+            keys: KeyQueue::new(),
+            key_answers,
+            key_answer_sender,
             #[cfg(feature = "gamepad")]
             gamepad: Default::default(),
         };
@@ -516,6 +529,9 @@ impl SctkApplicationState {
             return None;
         }
 
+        // Before a frame is started, so that it has the text in it.
+        let keys_deadline = self.poll_keys();
+
         let frame_interval = self.get_frame_interval_in_nanos();
         let now = unsafe { FlutterEngineGetCurrentTime() };
         let (baton, vsync_deadline) = self.frame_clock.poll(now, frame_interval);
@@ -536,7 +552,7 @@ impl SctkApplicationState {
         let vsync_deadline = vsync_deadline
             .map(|deadline| Instant::now() + Duration::from_nanos(deadline.saturating_sub(now)));
 
-        [window_deadline, vsync_deadline]
+        [keys_deadline, window_deadline, vsync_deadline]
             .into_iter()
             .flatten()
             .min()
@@ -592,10 +608,13 @@ impl SctkApplicationState {
         let is_active = self.active_state.values().any(|&active| active);
 
         if was_active != is_active && self.is_engine_running() {
-            self.with_plugin(|lifecycle: &LifecyclePlugin| match is_active {
-                true => lifecycle.send_app_is_resumed(),
-                false => lifecycle.send_app_is_inactive(),
-            })
+            // The framework takes the focus away from an inactive app.
+            self.after_keys(move |state| {
+                state.with_plugin(|lifecycle: &LifecyclePlugin| match is_active {
+                    true => lifecycle.send_app_is_resumed(),
+                    false => lifecycle.send_app_is_inactive(),
+                })
+            });
         }
     }
 
@@ -666,33 +685,84 @@ impl SctkApplicationState {
     }
 
     /// Sends a key event, of a keyboard or another device, to the view that
-    /// has focus.
-    fn send_key_event<E>(&self, event: E)
+    /// has focus, once the app has answered the ones before. If the app does
+    /// not handle it, `text` is written.
+    fn send_key_event<E>(&mut self, event: E, kind: FlutterKeyEventType, text: Option<SctkKeyEvent>)
     where
         E: Clone + Into<FlutterKeyEvent> + Into<KeyAction>,
     {
-        self.engine.send_key_event(event.clone().into());
+        // Has the time of the event, also if it is sent later.
+        let event = (event.clone().into(), event.into());
+        match kind {
+            FlutterKeyEventType::Repeat => self.keys.push_repeat(event, text),
+            _ => self.keys.push_key(event, text),
+        }
+        self.run_keys();
+    }
+
+    /// Does something right away or, if there are keys that the app has not
+    /// answered yet, after them.
+    fn after_keys(&mut self, action: impl FnOnce(&mut Self) + 'static) {
+        match self.keys.is_busy() {
+            true => self.keys.push_action(Box::new(action)),
+            false => action(self),
+        }
+    }
+
+    /// Goes on with the keys that the app has answered. Returns when to call
+    /// this again, if no answer comes before then.
+    fn poll_keys(&mut self) -> Option<Instant> {
+        while let Ok((id, handled)) = self.key_answers.try_recv() {
+            self.keys.answer(id, handled);
+        }
+        if self.keys.give_up(Instant::now()) {
+            warn!("The app did not answer a key event");
+        }
+        self.run_keys();
+        self.keys.deadline()
+    }
+
+    fn run_keys(&mut self) {
+        while let Some(step) = self.keys.next(Instant::now()) {
+            match step {
+                Step::Send(id, (event, action)) => self.send_key_event_now(id, event, action),
+                Step::Write(event) => self.write_key(event),
+                Step::Run(action) => action(self),
+            }
+        }
+    }
+
+    fn send_key_event_now(&self, id: u64, event: FlutterKeyEvent, action: KeyAction) {
+        self.engine.send_key_event(event);
 
         // The `flutter/keyevent`'s are considered legacy but they are still
         // required for now [0][1], so the current implementation is mostly
         // using them as a "flush" event for `flutter/keydata` messages.
         //
         // TODO: Remove `KeyEventPlugin` once it is no longer *required* for
-        // keyboard handling (planned for Q4 2024 [2]).
+        // keyboard handling (planned for Q4 2024 [2]). The framework answers
+        // these, and not the `flutter/keydata` messages, until then.
         //
         // [0](https://github.com/flutter/flutter/pull/132533)
         // [1](https://github.com/flutter/flutter/issues/136419)
         // [2](https://github.com/flutter/flutter/issues/136419)
+        let answers = self.key_answer_sender.clone();
         self.with_plugin(|keyevent: &KeyEventPlugin| {
-            keyevent.key_action(event.into());
+            keyevent.key_action_with_answer(action, move |handled| {
+                // Fails if the application is gone.
+                let _ = answers.send((id, handled));
+            });
         });
     }
 
     fn press_key_or_repeat(&mut self, event: SctkKeyEvent) {
-        self.send_key_event(event.clone());
+        self.send_key_event(event.clone(), event.kind, Some(event));
+    }
 
+    /// Does what a key that the app has not handled does to a text field.
+    fn write_key(&mut self, event: SctkKeyEvent) {
         let keysym = event.event.keysym;
-        let select = self.modifiers.shift;
+        let select = event.modifiers.shift;
 
         // See OBS project implementation for a list of alternative key names
         // that map to the same logical key:
@@ -916,19 +986,35 @@ impl PointerHandler for SctkApplicationState {
                 self.user_input(seat, serial);
             }
 
-            // A press outside of the open popups dismisses them, and does
-            // nothing else.
-            if let PointerEventKind::Press { .. } = event.kind {
-                let popups = self.windows.popups_outside(window.view_id());
-                if !popups.is_empty() {
-                    self.dismiss_popups(&popups);
-                    continue;
-                }
-            }
-
-            let blocked = self.windows.is_blocked(window.view_id());
-            window.pointer_event(pointer, event, blocked);
+            // A click may change where keys go.
+            let (pointer, event) = (pointer.clone(), event.clone());
+            self.after_keys(move |state| state.pointer_event(&pointer, &event));
         }
+    }
+}
+
+impl SctkApplicationState {
+    fn pointer_event(&self, pointer: &WlPointer, event: &PointerEvent) {
+        // It may be gone by now, if the event had to wait.
+        let Some(window) = self
+            .find_window_by_surface_id(event.surface.id())
+            .filter(|window| window.view_state() == SctkViewState::Added)
+        else {
+            return;
+        };
+
+        // A press outside of the open popups dismisses them, and does
+        // nothing else.
+        if let PointerEventKind::Press { .. } = event.kind {
+            let popups = self.windows.popups_outside(window.view_id());
+            if !popups.is_empty() {
+                self.dismiss_popups(&popups);
+                return;
+            }
+        }
+
+        let blocked = self.windows.is_blocked(window.view_id());
+        window.pointer_event(pointer, event, blocked);
     }
 }
 
@@ -958,7 +1044,8 @@ impl KeyboardHandler for SctkApplicationState {
             .sync_keyboard_enter_state(raw, keysyms);
 
         for event in synthesized_events {
-            self.send_key_event(event);
+            let kind = event.kind;
+            self.send_key_event(event, kind, None);
         }
     }
 
@@ -1057,14 +1144,15 @@ impl KeyboardHandler for SctkApplicationState {
             return;
         };
 
-        self.send_key_event(SctkKeyEvent::new(
+        let event = SctkKeyEvent::new(
             FlutterKeyEventDeviceType::Keyboard,
             event,
             FlutterKeyEventType::Up,
             Some(latched_keydown),
             self.modifiers,
             false,
-        ));
+        );
+        self.send_key_event(event, FlutterKeyEventType::Up, None);
     }
 
     fn update_modifiers(
@@ -1238,6 +1326,11 @@ impl SctkApplicationState {
             return;
         };
 
+        // The app may want to save what was typed before.
+        self.after_keys(move |state| state.request_close(view_id));
+    }
+
+    fn request_close(&self, view_id: FlutterViewId) {
         // Closing the startup window is closing the application. Dart
         // decides whether that happens: it can cancel.
         if view_id == IMPLICIT_VIEW_ID {
@@ -1254,8 +1347,13 @@ impl SctkApplicationState {
     }
 
     /// Tells the engine that the window of `surface` got or lost the
-    /// keyboard focus.
-    fn send_view_focus_event(&self, surface: &WlSurface, state: FlutterViewFocusState) {
+    /// keyboard focus. Keys go to the view that has it when they are sent.
+    fn send_view_focus_event(&mut self, surface: &WlSurface, focus: FlutterViewFocusState) {
+        let surface = surface.clone();
+        self.after_keys(move |state| state.send_view_focus_event_now(&surface, focus));
+    }
+
+    fn send_view_focus_event_now(&self, surface: &WlSurface, state: FlutterViewFocusState) {
         let Some(window) = self.find_window_by_surface_id(surface.id()) else {
             return;
         };

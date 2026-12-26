@@ -105,10 +105,11 @@ impl SctkApplicationState {
                 }
                 _ => {}
             }
-            self.send_key_event(GamepadKeyEvent {
+            let event = GamepadKeyEvent {
                 modifiers: self.modifiers,
                 ..event
-            });
+            };
+            self.send_key_event(event, event.kind, None);
         }
     }
 

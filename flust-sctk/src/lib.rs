@@ -8,6 +8,7 @@ mod frame_clock;
 mod gamepad;
 mod handler;
 mod key_mapping_gen;
+mod key_queue;
 mod keyboard;
 mod output;
 mod pointer;
