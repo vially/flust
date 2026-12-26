@@ -40,9 +40,13 @@
 // - `PROBE_CLIPBOARD=1`: show a text field and an area to tap instead, and
 //   copy and paste, on input and without any, for the test of the clipboard
 //   (`ClipboardProbe`).
+// - `PROBE_KEYS=1`: show two text fields instead, and keys that change them or
+//   keep the app from answering, for the test of keys and the text that they
+//   write (`KeysProbe`).
 // - `PROBE_PLUGIN=1`: have the runner's own plugin call this app from a
 //   thread, and print the calls.
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
@@ -77,6 +81,15 @@ void main() {
       WidgetsApp(
         color: backgroundColor,
         builder: (BuildContext context, _) => const ClipboardProbe(),
+      ),
+    );
+    return;
+  }
+  if (Platform.environment['PROBE_KEYS'] == '1') {
+    runApp(
+      WidgetsApp(
+        color: backgroundColor,
+        builder: (BuildContext context, _) => const KeysProbe(),
       ),
     );
     return;
@@ -332,6 +345,151 @@ class _ClipboardProbeState extends State<ClipboardProbe> {
   }
 }
 
+/// Prints a key event, and leaves it to others.
+bool _printKeyEvent(KeyEvent event) {
+  final String kind = switch (event) {
+    KeyDownEvent() => 'down',
+    KeyRepeatEvent() => 'repeat',
+    _ => 'up',
+  };
+  final String synthesized = event.synthesized ? ', synthesized' : '';
+  final String physical = event.physicalKey.usbHidUsage.toRadixString(16);
+  print('probe: key $kind ${event.logicalKey.keyLabel} '
+      '($physical$synthesized)');
+  return false;
+}
+
+/// Two text fields, the first with "6060" in it and the focus. Prints every key
+/// event, and the text of a field when it changes (`text 1 "..."`).
+///
+/// Some keys are for the app:
+///
+/// - Down writes "100" into the first field.
+/// - X, which would write a character, only prints `shortcut x`.
+/// - F2 moves to the second field, which takes several lines.
+/// - F5 keeps the app busy for half a second.
+/// - F6 never gets an answer.
+class KeysProbe extends StatefulWidget {
+  const KeysProbe({super.key});
+
+  @override
+  State<KeysProbe> createState() => _KeysProbeState();
+}
+
+class _KeysProbeState extends State<KeysProbe> {
+  final List<TextEditingController> _texts = <TextEditingController>[
+    TextEditingController(text: '6060'),
+    TextEditingController(),
+  ];
+  final List<FocusNode> _focus = <FocusNode>[FocusNode(), FocusNode()];
+
+  /// Whether the key event that is being handled gets no answer.
+  bool _forget = false;
+
+  @override
+  void initState() {
+    super.initState();
+    HardwareKeyboard.instance.addHandler(_printKeyEvent);
+    for (final (int i, TextEditingController text) in _texts.indexed) {
+      String last = text.text;
+      text.addListener(() {
+        if (text.text != last) {
+          last = text.text;
+          print('probe: text ${i + 1} ${jsonEncode(last)}');
+        }
+      });
+    }
+    _wrapAnswers();
+  }
+
+  Future<void> _wrapAnswers() async {
+    // The framework sets its own handler after it has asked for the pressed
+    // keys. Once this second question is answered, so is that one.
+    await HardwareKeyboard.instance.syncKeyboardState();
+    SystemChannels.keyEvent.setMessageHandler((Object? message) {
+      _forget = false;
+      final Future<Object?> answer = ServicesBinding.instance.keyEventManager
+          .handleRawKeyMessage(message);
+      return _forget ? Completer<Object?>().future : answer;
+    });
+    print('probe: keys ready');
+  }
+
+  @override
+  void dispose() {
+    HardwareKeyboard.instance.removeHandler(_printKeyEvent);
+    for (final TextEditingController text in _texts) {
+      text.dispose();
+    }
+    for (final FocusNode focus in _focus) {
+      focus.dispose();
+    }
+    super.dispose();
+  }
+
+  KeyEventResult _handleKey(FocusNode node, KeyEvent event) {
+    if (event is KeyUpEvent) {
+      return KeyEventResult.ignored;
+    }
+    switch (event.logicalKey) {
+      case LogicalKeyboardKey.arrowDown:
+        _texts[0].value = const TextEditingValue(
+          text: '100',
+          selection: TextSelection.collapsed(offset: 3),
+        );
+      case LogicalKeyboardKey.keyX:
+        print('probe: shortcut x');
+      case LogicalKeyboardKey.f2:
+        _edit(1);
+      case LogicalKeyboardKey.f5:
+        sleep(const Duration(milliseconds: 500));
+      case LogicalKeyboardKey.f6:
+        _forget = true;
+      default:
+        return KeyEventResult.ignored;
+    }
+    return KeyEventResult.handled;
+  }
+
+  void _edit(int i) {
+    _focus[i].requestFocus();
+    _texts[i].selection = TextSelection.collapsed(
+      offset: _texts[i].text.length,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ColoredBox(
+      color: backgroundColor,
+      child: Focus(
+        canRequestFocus: false,
+        onKeyEvent: _handleKey,
+        child: Column(
+          children: <Widget>[
+            for (int i = 0; i < 2; i++)
+              Expanded(
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTapDown: (_) => _edit(i),
+                  child: EditableText(
+                    controller: _texts[i],
+                    focusNode: _focus[i],
+                    autofocus: i == 0,
+                    maxLines: i == 0 ? 1 : null,
+                    style: const TextStyle(color: oneColor, fontSize: 20),
+                    cursorColor: oneColor,
+                    backgroundCursorColor: barColor,
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 /// Three buttons in a row, the first with the focus. Prints every key event,
 /// and which button gets the focus or is activated. The physical key says
 /// which device a key event is from: Flutter has all of them come from a
@@ -352,26 +510,13 @@ class _GamepadProbeState extends State<GamepadProbe> {
   @override
   void initState() {
     super.initState();
-    HardwareKeyboard.instance.addHandler(_printKey);
+    HardwareKeyboard.instance.addHandler(_printKeyEvent);
   }
 
   @override
   void dispose() {
-    HardwareKeyboard.instance.removeHandler(_printKey);
+    HardwareKeyboard.instance.removeHandler(_printKeyEvent);
     super.dispose();
-  }
-
-  bool _printKey(KeyEvent event) {
-    final String kind = switch (event) {
-      KeyDownEvent() => 'down',
-      KeyRepeatEvent() => 'repeat',
-      _ => 'up',
-    };
-    final String synthesized = event.synthesized ? ', synthesized' : '';
-    final String physical = event.physicalKey.usbHidUsage.toRadixString(16);
-    print('probe: key $kind ${event.logicalKey.keyLabel} '
-        '($physical$synthesized)');
-    return false;
   }
 
   @override

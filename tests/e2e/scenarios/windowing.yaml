@@ -49,13 +49,20 @@ steps:
   # Destroyed from Dart.
   - click: { at: [20, 20], window: { title: "^window 1$" } }
   - wait: { for: log, match: "window 1: tap" }
+  # The app is stopped, so that both keys wait. The second one comes when the
+  # window that it was pressed in is gone.
+  - exec: sh -c 'kill -STOP $WAYTAPE_APP_PID'
   - key: w
+  - key: j
+  - exec: sh -c 'kill -CONT $WAYTAPE_APP_PID'
   - wait: { for: log, match: "window 1: destroyed" }
   - wait: { for: windows, count: 1 }
   - assert_running
-  # The main window still draws.
-  - resize: { size: 400x300, window: { title: "^main$" } }
+  # The main window still takes keys, and draws.
+  - key: s
   - wait: { for: log, match: "main: size 400x300" }
+  - resize: { size: 420x320, window: { title: "^main$" } }
+  - wait: { for: log, match: "main: size 420x320" }
   - screenshot: { name: main, window: { title: "^main$" } }
 
   - mark: exit

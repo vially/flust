@@ -1,0 +1,151 @@
+# Keys, and the text that they write. The app answers every key event, and only
+# what it has not handled may end up in the text field, after what its answer
+# has changed there.
+#
+# How fast somebody types, and how busy the computer is, does not matter here:
+# the app is stopped (SIGSTOP) while keys are typed, and finds all of them at
+# once when it goes on. See `KeysProbe` for what its keys do.
+#
+# Not more than 24 different keys: waytape gives each a keycode of its own, and
+# the 25th gets the one of Ctrl. Flutter does not take a Ctrl that types.
+#
+# The app is the probe app, built by ../build-app.sh, run from its build
+# directory, where the Flutter bundle (data/) and the engine library (lib/)
+# sit next to it.
+app:
+  command: ./flust-e2e-probe
+  cwd: ../app/build/flust/debug/bundle
+  env:
+    RUST_LOG: info
+    LD_LIBRARY_PATH: lib
+    PROBE_KEYS: "1"
+
+session:
+  output:
+    size: 1280x800
+  window:
+    size: 624x464
+    position: [108, 108]
+
+steps:
+  - wait: stable
+  - wait: { for: log, match: "probe: keys ready" }
+
+  # Down replaces the text. The 4 goes into the new one.
+  - mark: a shortcut that changes the text
+  - exec: sh -c 'kill -STOP $WAYTAPE_APP_PID'
+  - key: Down
+  - type: "4"
+  - exec: sh -c 'kill -CONT $WAYTAPE_APP_PID'
+  - wait: { for: log, match: 'probe: text 1 "1004"' }
+  - assert_log: { absent: "60604" }
+
+  - mark: a character that is a shortcut
+  - type: "x5"
+  - wait: { for: log, match: "probe: shortcut x" }
+  - wait: { for: log, match: 'probe: text 1 "10045"' }
+  - assert_log: { absent: "probe: text .*x" }
+
+  - mark: a shortcut that moves to another field
+  - exec: sh -c 'kill -STOP $WAYTAPE_APP_PID'
+  - type: "6"
+  - key: F2
+  - type: "7"
+  - exec: sh -c 'kill -CONT $WAYTAPE_APP_PID'
+  - wait: { for: log, match: 'probe: text 2 "7"' }
+  - assert_log: 'probe: text 1 "100456"'
+
+  # What the framework does itself (arrow keys, backspace) and what Flust does
+  # (characters, enter) end up in the text in the order of the keys.
+  - mark: editing
+  - exec: sh -c 'kill -STOP $WAYTAPE_APP_PID'
+  - type: "Ab C"
+  - key: Left
+  - key: Left
+  - key: BackSpace
+  - type: "5"
+  - key: Return
+  - exec: sh -c 'kill -CONT $WAYTAPE_APP_PID'
+  - wait: { for: log, match: 'probe: text 2 "7A5\\n C"' }
+  # The framework knows where a line ends once it has laid it out.
+  - wait: stable
+  - key: End
+  - type: "6"
+  - wait: { for: log, match: 'probe: text 2 "7A5\\n C6"' }
+
+  # The app is busy with F5 while the others are typed.
+  - mark: while an answer is outstanding
+  - key: F5
+  - type: "4C"
+  - key: BackSpace
+  - type: "5"
+  - wait: { for: log, match: 'probe: text 2 "7A5\\n C645"' }
+
+  # The click comes after the 7, also when both have waited.
+  - mark: a click after a key
+  - exec: sh -c 'kill -STOP $WAYTAPE_APP_PID'
+  - type: "67"
+  - click: [300, 100]
+  - type: "4"
+  - exec: sh -c 'kill -CONT $WAYTAPE_APP_PID'
+  - wait: { for: log, match: 'probe: text 1 "1004564"' }
+  - assert_log: 'probe: text 2 "7A5\\n C64567"'
+
+  # A held key repeats, and stops when it is up. `key_events.py` checks that
+  # nothing repeats after that.
+  - mark: a held key
+  - key_down: q
+  - wait: { for: log, match: "probe: key repeat Q" }
+  - key: F5
+  - key_up: q
+  - wait: { for: log, match: "probe: key up Q" }
+  - key: Down
+  - type: "5"
+  - wait: { for: log, match: 'probe: text 1 "1005"' }
+
+  # The key is up when the window gets the focus back.
+  - mark: focus lost while an answer is outstanding
+  - key: F5
+  - key_down: w
+  - exec: swaymsg workspace elsewhere
+  - key_up: w
+  - exec: swaymsg workspace back_and_forth
+  - wait: { for: log, match: "probe: key up W" }
+  - assert_log: 'probe: text 1 "1005w"'
+  - wait: stable
+  # Flutter has selected the text of the field that got the focus back.
+  - key: End
+  - type: "6"
+  - wait: { for: log, match: 'probe: text 1 "1005w6"' }
+
+  - mark: an answer that never comes
+  - key: F6
+  - type: "7"
+  - wait: { for: log, match: 'probe: text 1 "1005w67"' }
+  - assert_log: "The app did not answer a key event"
+  - key: F6
+  - type: "4"
+  - exec: swaymsg workspace elsewhere
+  - wait: { for: log, match: 'probe: text 1 "1005w674"' }
+  - exec: swaymsg workspace back_and_forth
+  - wait: stable
+  # Later ones do come, and keys wait for them again.
+  - exec: sh -c 'kill -STOP $WAYTAPE_APP_PID'
+  - key: Down
+  - type: "7"
+  - exec: sh -c 'kill -CONT $WAYTAPE_APP_PID'
+  - wait: { for: log, match: 'probe: text 1 "1007"' }
+
+  - mark: closed while an answer is outstanding
+  - key: F6
+  - type: "5"
+  - close
+  - wait: { for: exit }
+  - assert_exit: 0
+
+analyze:
+  - run: python3 ../analyzers/key_events.py
+  # The other two are harmless, and from libraries: the one that reads game
+  # controllers, when the app was stopped, and the event loop, when a key is up
+  # just as it is due to repeat.
+  - run: 'python3 ../analyzers/app_log.py --allow "did not answer a key event" --allow "epoll failed: EINTR" --allow "event for non-existence source"'

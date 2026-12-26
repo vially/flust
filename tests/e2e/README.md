@@ -215,6 +215,13 @@ CODE: MESSAGE`, `probe: has text true|false` and `probe: paste N "TEXT"` (or
 until the paste is done, and `probe: text "TEXT"` when the text field changes.
 That is for the `clipboard` scenario.
 
+With `PROBE_KEYS=1` it shows two text fields, the first with `6060` in it. It
+prints every key event, as with `PROBE_GAMEPAD`, and `probe: text N "TEXT"` when
+the text of a field changes. Some keys are for the app: Down writes `100` into
+the first field, `x` only prints `probe: shortcut x`, F2 moves to the second
+field, F5 keeps the app busy for half a second, and F6 never gets an answer. That
+is for the `keys` scenario.
+
 ## The windowing app
 
 `windowing-app/lib/main.dart` uses Flutter's windowing API the way
@@ -340,6 +347,21 @@ scenario's own compositor, which has a clipboard of its own. The tool refuses to
 run anywhere but in a scenario, so that it does not touch the clipboard of your
 desktop.
 
+## Keys
+
+The `keys` scenario types while the app is stopped (`kill -STOP`). It finds
+everything that was typed at once when it goes on, so it makes no difference how
+fast the keys come, or how busy the computer is.
+
+waytape gives every key that a scenario uses a keycode of its own, in the order
+that they come up. Don't use more than 24 in one scenario: the next one gets the
+keycode of Ctrl, and Flutter's debug mode has an assertion against a Ctrl that
+does something else.
+
+Flutter's GTK embedder is not put through this: it does not wait for the answer
+to a key before it sends the next one, so a character that is typed right after
+the key that moves to another field ends up in the first one.
+
 ## Game controllers
 
 The `gamepad` scenarios plug in an Xbox 360 controller that does not exist:
@@ -381,6 +403,7 @@ For the probe app:
 | `shapes` | Paths, clips and antialiasing: what the renderer draws |
 | `plugin` | A plugin of the app's own calls Dart from a thread |
 | `clipboard` | Copying and pasting between the app and another program, also in a text field: the app is told when nothing was copied, goes on while the other program does not send its text, and leaves the primary selection alone |
+| `keys` | Only what the app has not handled is written into a text field, after what the key before has changed there; also while the app is busy, loses the focus or never answers |
 | `touch` | A touchscreen: a tap, a swipe that scrolls a list, a pinch with both fingers in one packet, a finger that leaves the window, touches the compositor cancels, and the touchscreen unplugged and back |
 | `touch-no-frames` | A compositor that never sends `wl_touch.frame`: each event arrives when it happens |
 | `touch-flick` | A list goes on with the speed of the finger, also when the app stood still for a part of the flick |
